@@ -27,6 +27,8 @@ pub struct FindState {
     pub highlight: Option<(usize, usize)>,
     /// 尚未应用的跳转请求（等编辑器状态就绪后应用）
     pub pending_jump: Option<CharRange>,
+    /// 上述匹配在文本中的字节偏移（预览模式按段落定位时使用）
+    pub pending_jump_byte: Option<usize>,
 }
 
 /// 一次匹配（同时给出字节与字符索引）
@@ -114,6 +116,8 @@ impl FindState {
         if ms.is_empty() {
             self.selected = None;
             self.highlight = None;
+            self.pending_jump = None;
+            self.pending_jump_byte = None;
             return;
         }
         // 尚未选中时从第一个匹配开始（避免首次「下一个」跳过第一个）
@@ -124,6 +128,7 @@ impl FindState {
         self.selected = Some(i);
         self.highlight = Some(ms[i].char);
         self.pending_jump = Some(ms[i].char);
+        self.pending_jump_byte = Some(ms[i].byte.0);
     }
 
     /// 跳到上一个匹配
@@ -132,6 +137,8 @@ impl FindState {
         if ms.is_empty() {
             self.selected = None;
             self.highlight = None;
+            self.pending_jump = None;
+            self.pending_jump_byte = None;
             return;
         }
         let i = match self.selected {
@@ -141,6 +148,7 @@ impl FindState {
         self.selected = Some(i);
         self.highlight = Some(ms[i].char);
         self.pending_jump = Some(ms[i].char);
+        self.pending_jump_byte = Some(ms[i].byte.0);
     }
 
     /// 第一次打开查找栏（或查询词变化）时定位到第一个匹配；反向查找时定位到最后一个
@@ -156,6 +164,7 @@ impl FindState {
         self.selected = i;
         self.highlight = i.map(|i| ms[i].char);
         self.pending_jump = i.map(|i| ms[i].char);
+        self.pending_jump_byte = i.map(|i| ms[i].byte.0);
     }
 
     /// 替换当前匹配（并跳到下一个）
@@ -184,6 +193,7 @@ impl FindState {
         self.selected = None;
         self.highlight = None;
         self.pending_jump = None;
+        self.pending_jump_byte = None;
         ms.len()
     }
 
@@ -213,7 +223,9 @@ impl FindState {
                 self.jump_first(text);
                 count = self.match_count(text);
             }
-            // 回车 = 沿当前方向查找，Shift+回车 = 反方向；Esc 关闭
+            // 回车 = 沿当前方向查找，Shift+回车 = 反方向；Esc 关闭。
+            // egui 的单行输入框回车后会交出焦点，这里重新拿回来，
+            // 否则第二次回车就不再触发查找（表现为「下一个」失灵）
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 let forward = !self.backwards;
                 if ui.input(|i| i.modifiers.shift) == forward {
@@ -221,6 +233,7 @@ impl FindState {
                 } else {
                     do_next = true;
                 }
+                resp.request_focus();
             }
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.close();
@@ -313,6 +326,7 @@ impl FindState {
         self.replace_visible = false;
         self.focus_input = false;
         self.pending_jump = None;
+        self.pending_jump_byte = None;
         self.selected = None;
         self.highlight = None;
     }
