@@ -4,7 +4,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-2024_edition-orange)
 ![egui](https://img.shields.io/badge/UI-eframe%2Fegui-blue)
-![version](https://img.shields.io/badge/version-0.5.0-green)
+![version](https://img.shields.io/badge/version-0.7.0-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 ---
@@ -54,8 +54,16 @@
 - **三档视图模式**：分栏（编辑 + 预览）/ 仅编辑 / 仅预览，一键切换
 - **滚动随动**：拖动任意一侧的滚动条，另一侧按内容比例跟随滚动（双向同步，不会互相抖动）
 - **可拖动分栏**：左右宽度自由拖拽调整
+- **目录索引与导航**：右侧目录面板按标题层级展示，高亮当前章节，点击标题滚动到对应位置（工具栏「目录」按钮开关）
 - **代码块语法高亮**：基于 syntect，覆盖 Rust / Python / JS / SQL / JSON / Shell 等主流语言
+- **JSON 格式化**：`Shift + Alt + F` 格式化选区或当前行的 JSON 串，解析失败时在状态栏提示且不改动原文
 - **Markdown 支持**：标题、加粗 / 斜体 / 删除线、有序 / 无序 / 任务列表、引用、表格、分隔线、行内代码、代码块、链接、图片
+
+### 表格
+
+- 宽表格按可用宽度自动分配列宽，单元格内自动换行，不会被裁掉
+- 单元格文字支持 **鼠标拖拽选中 + `Ctrl + C` 复制**
+- 表头、对齐方式（左 / 中 / 右）与斑马纹样式渲染
 
 ### mermaid 图表
 
@@ -171,6 +179,7 @@ cargo run --release -- 欢迎文档.md
 | 保存 | `Ctrl + S` |
 | 查找 | `Ctrl + F` |
 | 查找 + 替换 | `Ctrl + H` |
+| JSON 格式化 | `Shift + Alt + F`（选区或当前行） |
 | 下一个 / 上一个匹配 | `F3` / `Shift + F3` |
 | 查找栏内跳转 | `Enter` / `Shift + Enter`（沿 / 逆当前查找方向） |
 | 关闭查找栏 | `Esc` |
@@ -295,6 +304,8 @@ ramble-markdown/
 │   ├── assets.rs                  # 本地图片路径与图片管线
 │   ├── theme.rs                   # 配色、字号与系统中文字体
 │   ├── pane.rs                    # 编辑区 / 预览区
+│   ├── table.rs                   # Markdown 表格自绘渲染（含单元测试）
+│   ├── toc.rs                     # 目录索引面板（含单元测试）
 │   ├── mermaid.rs                 # mermaid 渲染与磁盘缓存（含单元测试）
 │   ├── find.rs                    # 查找替换（含单元测试）
 │   ├── recent.rs                  # 最近文件（含单元测试）
@@ -310,6 +321,8 @@ ramble-markdown/
 | `assets.rs` | 文档目录 → `file://` 前缀、图片管线配置 |
 | `theme.rs` | VSCode Dark+ / Light+ 配色、全局 `Visuals` 与字号、CJK 字体加载 |
 | `pane.rs` | 编辑区与预览区渲染，返回 `(滚动偏移, 最大偏移, 是否用户滚动)` |
+| `table.rs` | Markdown 表格解析与自绘渲染：列宽分配、单元格换行、文字可选择复制 |
+| `toc.rs` | 目录索引面板：标题层级解析、当前章节高亮、点击滚动定位 |
 | `mermaid.rs` | 围栏扫描、渲染、PNG 磁盘缓存、失败降级与临时文件清理 |
 | `find.rs` | 查找 / 替换状态机与查找栏 UI |
 | `recent.rs` | 最近文件列表的读写、去重与截断 |
@@ -353,12 +366,15 @@ Windows 在不同位置取图标的来源不同：**资源管理器 / 快捷方�
 cargo test
 ```
 
-共 **20** 个用例，覆盖：
+共 **35** 个用例，覆盖：
 
 - mermaid：渲染成功、缓存命中、旧图表回收、非法语法降级、其它代码块不受影响、未闭合围栏原样保留
 - 图片：Windows / Unix 路径转 URI、文档目录前缀、相对文件名回退
 - 查找替换：大小写、中文、字符区间正确性、循环跳转、反向跳转、全部替换
 - 最近文件：去重、置顶、数量截断
+- 表格：表头与对齐解析、短行补齐、列宽分配、行内标记拆分
+- 目录：标题层级与偏移解析、屏蔽围栏内代码、剥离行内标记
+- 预览分块：标题分块、表格块拆分、围栏内竖线不误判表格
 
 ---
 
@@ -378,7 +394,6 @@ cargo test
 - [ ] 编辑器行号 / 当前行高亮
 - [ ] 自动保存与文件变更外部监听
 - [ ] 导出 HTML / PDF
-- [ ] 大纲 / 目录侧栏
 - [ ] 图片粘贴插入与拖拽到编辑器
 
 ---
