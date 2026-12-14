@@ -10,6 +10,7 @@
 //! - `find`：查找 / 替换
 //! - `recent`：最近打开文件持久化
 //! - `svg_loader`：按 MIME / 内容识别 SVG 的图片加载器
+//! - `toc`：预览目录（标题提取与导航）
 
 mod assets;
 mod find;
@@ -17,7 +18,9 @@ mod mermaid;
 mod pane;
 mod recent;
 mod svg_loader;
+mod table;
 mod theme;
+mod toc;
 
 use eframe::egui;
 use egui_commonmark::CommonMarkCache;
@@ -66,6 +69,12 @@ struct RambleApp {
     mermaid: MermaidCache,
     /// 查找替换状态
     find: FindState,
+    /// 预览目录（从 prepared 中提取的标题）
+    toc: Vec<toc::Heading>,
+    /// 每个标题在预览内容中的纵坐标（上一帧测量）
+    toc_positions: Vec<f32>,
+    /// 是否显示预览目录面板
+    toc_open: bool,
     /// 最近打开文件
     recent: RecentFiles,
     /// 错误提示
@@ -111,6 +120,9 @@ impl RambleApp {
             cache: CommonMarkCache::default(),
             mermaid: MermaidCache::new(),
             find: FindState::new(),
+            toc: Vec::new(),
+            toc_positions: Vec::new(),
+            toc_open: true,
             recent: RecentFiles::load(),
             error: None,
             pending: None,
@@ -162,6 +174,10 @@ impl RambleApp {
     fn prepare(&mut self) {
         let dark = self.dark.unwrap_or(true);
         self.mermaid.expand(&self.source, dark, &mut self.prepared);
+        // 目录必须从 prepared 提取：mermaid 块替换后行长度会变，
+        // 只有与最终渲染的文本同源，标题偏移量才准确
+        self.toc = toc::headings(&self.prepared);
+        self.toc_positions.clear();
         self.needs_prepare = false;
     }
 
@@ -348,6 +364,93 @@ impl RambleApp {
             ViewMode::Preview => "仅预览",
         }
     }
+
+    /// 当前阅读位置对应的目录项（最后一个位于视口上方的标题）
+    fn current_heading(&self) -> Option<usize> {
+        let off = self.last_pv_offset?;
+        self.toc_positions
+            .iter()
+            .enumerate()
+            .filter(|(_, y)| **y <= off + 24.0)
+            .map(|(i, _)| i)
+            .next_back()
+    }
+
+    /// 把预览滚动到指定字节偏移所在的段落（按包含它的最近标题定位）。
+    /// 预览独占模式下没有编辑器，查找跳转只能落在预览上。
+    /// 注意：标题偏移基于 prepared 文本，与查找用的 source 在含 mermaid 时
+    /// 可能略有偏差，最坏情况定位到相邻段落，可接受。
+    fn preview_y_for_offset(&self, byte: usize) -> f32 {
+        // 首个标题之前的内容：滚到顶部附近（与预览初始留白一致）
+        let mut y = 18.0;
+        for (i, h) in self.toc.iter().enumerate() {
+            if h.start > byte {
+                break;
+            }
+            if let Some(pos) = self.toc_positions.get(i) {
+                y = *pos;
+            }
+        }
+        y
+    }
+
+    /// 预览区右侧的目录面板；点击标题把预览滚动到对应位置
+    fn toc_panel(&mut self, ui: &mut egui::Ui, p: &theme::Palette) {
+        if !self.toc_open || self.toc.is_empty() {
+            return;
+        }
+        let current = self.current_heading();
+        let mut jump: Option<usize> = None;
+        egui::Panel::right("toc_panel")
+            .resizable(true)
+            .default_size(210.0)
+            .size_range(150.0..=360.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .stroke(egui::Stroke::new(1.0, p.border)),
+            )
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("目录")
+                        .size(12.5)
+                        .strong()
+                        .color(p.weak_text),
+                );
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("toc_scroll")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        for (i, h) in self.toc.iter().enumerate() {
+                            let indent = (h.level.saturating_sub(1)) as f32 * 10.0;
+                            ui.horizontal(|ui| {
+                                ui.add_space(indent);
+                                let mut text = egui::RichText::new(&h.title).size(if h.level <= 2 {
+                                    12.5
+                                } else {
+                                    12.0
+                                });
+                                text = if Some(i) == current {
+                                    text.color(p.accent).strong()
+                                } else {
+                                    text.color(p.text)
+                                };
+                                let resp = ui.add(egui::Button::new(text).frame(false).wrap());
+                                if resp.clicked() {
+                                    jump = Some(i);
+                                }
+                            });
+                        }
+                    });
+            });
+        if let Some(i) = jump {
+            if let Some(y) = self.toc_positions.get(i).copied() {
+                self.apply_pv = Some((y - 8.0).max(0.0));
+            }
+        }
+    }
 }
 
 impl eframe::App for RambleApp {
@@ -401,7 +504,7 @@ impl eframe::App for RambleApp {
         }
 
         // ── 快捷键 ──────────────────────────────────────────────
-        let (key_n, key_o, key_s, key_f, key_h, key_f3, key_esc, zoom_in, zoom_out, zoom_reset) =
+        let (key_n, key_o, key_s, key_f, key_h, key_f3, key_esc, zoom_in, zoom_out, zoom_reset, format_json) =
             ctx.input(|i| {
                 (
                     i.modifiers.command && i.key_pressed(egui::Key::N),
@@ -415,6 +518,8 @@ impl eframe::App for RambleApp {
                         && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)),
                     i.modifiers.command && i.key_pressed(egui::Key::Minus),
                     i.modifiers.command && i.key_pressed(egui::Key::Num0),
+                    // Shift+Alt+F 格式化 JSON（选区或当前行）
+                    i.modifiers.shift && i.modifiers.alt && i.key_pressed(egui::Key::F),
                 )
             });
         if key_n {
@@ -456,6 +561,18 @@ impl eframe::App for RambleApp {
         }
         if key_esc && self.find.open {
             self.find.close();
+        }
+        // Shift+Alt+F：格式化选区或当前行的 JSON
+        if format_json {
+            match format_json_in_source(&ctx, &mut self.source) {
+                Ok(_) => {
+                    self.touch();
+                    ctx.request_repaint();
+                }
+                Err(e) => {
+                    self.error = Some(format!("JSON 格式化失败: {e}"));
+                }
+            }
         }
 
         // 最近文件菜单的延迟动作
@@ -560,6 +677,16 @@ impl eframe::App for RambleApp {
                             self.find.open = true;
                             self.find.focus_input = true;
                             self.find.jump_first(&self.source);
+                        }
+                    }
+                    // 目录只在有预览的时候才有意义
+                    if self.mode != ViewMode::Editor {
+                        let toc_open = self.toc_open;
+                        if mode_button(ui, &p, "目录", toc_open)
+                            .on_hover_text("显示/隐藏预览目录，点击标题快速跳转")
+                            .clicked()
+                        {
+                            self.toc_open = !toc_open;
                         }
                     }
 
@@ -724,18 +851,21 @@ impl eframe::App for RambleApp {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().fill(p.preview_bg))
                     .show(ui, |ui| {
+                        self.toc_panel(ui, &p);
                         let forced = self.apply_pv.take();
-                        let (y, max, user) = pane::preview_ui(
+                        let res = pane::preview_ui(
                             ui,
                             &mut self.cache,
                             &self.prepared,
                             &self.uri_base,
                             forced,
                             &mut self.last_pv_offset,
+                            &self.toc,
                         );
-                        self.pv_max = max;
-                        if user {
-                            let ratio = if max > 0.0 { y / max } else { 0.0 };
+                        self.pv_max = res.max;
+                        self.toc_positions = res.heading_y;
+                        if res.user {
+                            let ratio = if res.max > 0.0 { res.y / res.max } else { 0.0 };
                             self.apply_ed = Some(ratio * self.ed_max);
                         }
                     });
@@ -770,16 +900,29 @@ impl eframe::App for RambleApp {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().fill(p.preview_bg))
                     .show(ui, |ui| {
+                        self.toc_panel(ui, &p);
                         let forced = self.apply_pv.take();
-                        let (_y, _max, _user) = pane::preview_ui(
+                        let res = pane::preview_ui(
                             ui,
                             &mut self.cache,
                             &self.prepared,
                             &self.uri_base,
                             forced,
                             &mut self.last_pv_offset,
+                            &self.toc,
                         );
+                        self.pv_max = res.max;
+                        self.toc_positions = res.heading_y;
                     });
+                // 预览独占模式下没有编辑器，查找跳转落到预览：
+                // 滚到匹配所在段落（按包含它的标题定位）
+                if self.find.pending_jump.is_some() {
+                    let byte = self.find.pending_jump_byte.take().unwrap_or(0);
+                    self.find.pending_jump = None;
+                    let y = self.preview_y_for_offset(byte);
+                    self.apply_pv = Some(y);
+                    ctx.request_repaint();
+                }
             }
         }
 
@@ -901,6 +1044,64 @@ fn window_icon() -> Option<egui::IconData> {
         width,
         height,
     })
+}
+
+/// 从编辑器选区或当前行提取 JSON 文本，格式化后写回 source。
+/// 有选区时格式化选区内容，无选区时格式化光标所在的行。
+fn format_json_in_source(ctx: &egui::Context, source: &mut String) -> Result<(), String> {
+    let id = pane::editor_id();
+    let state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    let char_range = state.cursor.char_range();
+
+    // CCursorRange 的 index 是 CharIndex（字符偏移），需要转成字节偏移才能切片 String
+    let (start_byte, end_byte) = match char_range {
+        Some(range) if range.primary.index != range.secondary.index => {
+            // 有选区：取选区范围的字节偏移
+            let lo = range.primary.index.min(range.secondary.index);
+            let hi = range.primary.index.max(range.secondary.index);
+            (char_to_byte(source, lo), char_to_byte(source, hi))
+        }
+        Some(range) => {
+            // 无选区（primary == secondary）：格式化光标所在的整行
+            let pos = char_to_byte(source, range.primary.index);
+            let line_start = source[..pos].rfind('\n').map(|p| p + 1).unwrap_or(0);
+            let line_end = source[pos..].find('\n').map(|p| pos + p).unwrap_or(source.len());
+            (line_start, line_end)
+        }
+        None => {
+            // 没有光标状态：整个文档
+            (0, source.len())
+        }
+    };
+
+    let original = &source[start_byte..end_byte];
+    if original.trim().is_empty() {
+        return Err("选区为空".to_string());
+    }
+    let formatted = format_json_string(original)?;
+    source.replace_range(start_byte..end_byte, &formatted);
+    Ok(())
+}
+
+/// 字符偏移 → 字节偏移（遍历 char_indices 直到匹配的字符位置）
+fn char_to_byte(s: &str, char_index: egui::text::CharIndex) -> usize {
+    let target = char_index.0;
+    let mut count = 0;
+    for (byte, _) in s.char_indices() {
+        if count == target {
+            return byte;
+        }
+        count += 1;
+    }
+    s.len()
+}
+
+/// 解析并格式化 JSON 字符串
+fn format_json_string(input: &str) -> Result<String, String> {
+    let value: serde_json::Value = serde_json::from_str(input)
+        .map_err(|e| format!("解析失败: {e}"))?;
+    serde_json::to_string_pretty(&value)
+        .map_err(|e| format!("输出失败: {e}"))
 }
 
 fn main() -> eframe::Result {
