@@ -4,7 +4,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-2024_edition-orange)
 ![egui](https://img.shields.io/badge/UI-eframe%2Fegui-blue)
-![version](https://img.shields.io/badge/version-0.7.0-green)
+![version](https://img.shields.io/badge/version-0.7.1-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 ---
@@ -42,7 +42,7 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
-分栏宽度可拖动；查找 / 替换栏从底部展开，不遮挡正文。
+默认打开为**预览模式**（全宽阅读），点击工具栏「分栏」可切换到左编辑右预览；分栏宽度可拖动；查找 / 替换栏从底部展开，不遮挡正文。
 
 ---
 
@@ -51,7 +51,7 @@
 ### 编辑与预览
 
 - **实时预览**：左侧编辑，右侧即时渲染，改一个字预览立刻更新
-- **三档视图模式**：分栏（编辑 + 预览）/ 仅编辑 / 仅预览，一键切换
+- **三档视图模式**：分栏（编辑 + 预览）/ 仅编辑 / 仅预览，一键切换；**默认打开为预览模式**
 - **滚动随动**：拖动任意一侧的滚动条，另一侧按内容比例跟随滚动（双向同步，不会互相抖动）
 - **可拖动分栏**：左右宽度自由拖拽调整
 - **目录索引与导航**：右侧目录面板按标题层级展示，高亮当前章节，点击标题滚动到对应位置（工具栏「目录」按钮开关）
@@ -151,8 +151,8 @@ flowchart LR
 
 ### 直接使用
 
-1. 双击 `ramble-markdown.exe`
-2. 或把 `.md` 文件拖进窗口
+1. 从 [GitHub Releases](https://github.com/RambleTechnology/ramble-markdown/releases) 下载最新 `ramble-markdown-vX.Y.Z-windows-x64.exe`
+2. 双击运行，或把 `.md` 文件拖进窗口
 3. 或右键文件选择「用 Ramble Markdown 打开」（需先注册右键菜单）
 
 ### 从源码构建
@@ -289,7 +289,6 @@ ramble-markdown/
 ├── Cargo.lock
 ├── build.rs                       # 链接预编译的图标/版本资源
 ├── README.md
-├── ramble-markdown.exe            # 已构建的可执行文件（约 20.5 MB）
 ├── assets/
 │   ├── app.ico                    # 多尺寸应用图标（16–256）
 │   ├── app.rc                     # 图标 + VERSIONINFO 资源脚本
@@ -400,6 +399,11 @@ cargo test
 
 ## 📝 更新日志
 
+### v0.7.1
+
+- **默认打开改为预览模式**：启动即全宽阅读，无需手动切换；工具栏仍可一键切回分栏 / 仅编辑
+- 可执行文件不再入库，改由 GitHub Releases 分发
+
 ### v0.7.0
 
 - 新增 **JSON 格式化**：`Shift + Alt + F` 格式化选区或当前行的 JSON 串，解析失败时在状态栏提示且不改动原文
@@ -440,3 +444,5 @@ cargo test
 微信扫码关注「漫步科技」公众号：
 
 ![漫步科技公众号二维码](assets/TechnologyRamble.jpg)
+
+> AI生成
