@@ -124,7 +124,7 @@ pub fn apply_style(ctx: &egui::Context, dark: bool) {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        state.corner_radius = egui::CornerRadius::same(6);
+        state.corner_radius = egui::CornerRadius::same(4);
     }
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);
     v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, p.text);
@@ -168,7 +168,7 @@ pub fn apply_style(ctx: &egui::Context, dark: bool) {
             egui::FontId::proportional(14.0),
         );
         style.spacing.item_spacing = egui::vec2(8.0, 5.0);
-        style.spacing.button_padding = egui::vec2(10.0, 4.0);
+        style.spacing.button_padding = egui::vec2(8.0, 3.0);
         style.spacing.interact_size.y = 24.0;
     });
 }

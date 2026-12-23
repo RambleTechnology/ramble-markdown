@@ -14,6 +14,7 @@
 
 mod assets;
 mod find;
+mod icons;
 mod mermaid;
 mod pane;
 mod recent;
@@ -25,6 +26,7 @@ mod toc;
 use eframe::egui;
 use egui_commonmark::CommonMarkCache;
 use find::FindState;
+use icons::{icon_button, Icon};
 use mermaid::MermaidCache;
 use recent::RecentFiles;
 use std::fmt::Write as _;
@@ -608,129 +610,195 @@ impl eframe::App for RambleApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    // 品牌
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    // 品牌仅保留圆点（名称已在窗口标题）
                     let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                     ui.painter().circle_filled(dot.center(), 4.0, p.accent);
-                    ui.label(
-                        egui::RichText::new("Ramble")
-                            .size(13.5)
-                            .strong()
-                            .color(p.text),
-                    );
-                    ui.label(egui::RichText::new("Markdown").size(11.5).color(p.weak_text));
-                    ui.add_space(4.0);
-                    ui.separator();
+                    ui.add_space(6.0);
 
-                    if ui.button("新建").clicked() {
-                        self.request_new();
-                    }
-                    if ui.button("打开").clicked() {
-                        self.open_dialog();
-                    }
-                    if ui.button("保存").clicked() {
-                        self.save();
-                    }
-                    if ui.button("另存为").clicked() {
-                        self.save_as();
-                    }
-
-                    // 最近打开
-                    let recent_count = self.recent.items().len();
-                    ui.menu_button(format!("最近 {recent_count}"), |ui| {
-                        ui.set_min_width(360.0);
-                        if recent_count == 0 {
-                            ui.label(egui::RichText::new("暂无记录").weak());
+                    // ── 菜单条：文件操作收进下拉 ──
+                    ui.menu_button("文件(F)", |ui| {
+                        ui.set_min_width(240.0);
+                        if menu_entry(ui, &p, "新建", "Ctrl+N").clicked() {
+                            self.request_new();
+                            ui.close();
                         }
-                        for rp in self.recent.items() {
-                            let name = rp
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| rp.display().to_string());
-                            let label = if rp.exists() {
-                                egui::RichText::new(name)
-                            } else {
-                                egui::RichText::new(format!("{name}（已不存在）")).weak()
-                            };
-                            if ui
-                                .button(label)
-                                .on_hover_text(rp.display().to_string())
-                                .clicked()
-                            {
-                                if rp.exists() {
-                                    open_recent = Some(rp.clone());
+                        if menu_entry(ui, &p, "打开…", "Ctrl+O").clicked() {
+                            self.open_dialog();
+                            ui.close();
+                        }
+                        if menu_entry(ui, &p, "保存", "Ctrl+S").clicked() {
+                            self.save();
+                            ui.close();
+                        }
+                        if menu_entry(ui, &p, "另存为…", "").clicked() {
+                            self.save_as();
+                            ui.close();
+                        }
+                        ui.separator();
+                        let recent_count = self.recent.items().len();
+                        ui.menu_button(format!("最近打开 ({recent_count})"), |ui| {
+                            ui.set_min_width(360.0);
+                            if recent_count == 0 {
+                                ui.label(egui::RichText::new("暂无记录").weak());
+                            }
+                            for rp in self.recent.items() {
+                                let name = rp
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| rp.display().to_string());
+                                let label = if rp.exists() {
+                                    egui::RichText::new(name)
                                 } else {
-                                    dead_recent = Some(rp.clone());
+                                    egui::RichText::new(format!("{name}（已不存在）")).weak()
+                                };
+                                if ui
+                                    .button(label)
+                                    .on_hover_text(rp.display().to_string())
+                                    .clicked()
+                                {
+                                    if rp.exists() {
+                                        open_recent = Some(rp.clone());
+                                    } else {
+                                        dead_recent = Some(rp.clone());
+                                    }
+                                    ui.close();
                                 }
-                                ui.close();
                             }
-                        }
-                        if recent_count > 0 {
-                            ui.separator();
-                            if ui.button("清除列表").clicked() {
-                                clear_recent = true;
-                                ui.close();
+                            if recent_count > 0 {
+                                ui.separator();
+                                if ui.button("清除列表").clicked() {
+                                    clear_recent = true;
+                                    ui.close();
+                                }
                             }
+                        });
+                        ui.separator();
+                        if menu_entry(ui, &p, "退出", "").clicked() {
+                            if self.dirty {
+                                self.pending = Some(PendingAction::Exit);
+                            } else {
+                                self.quitting = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            ui.close();
                         }
                     });
-
-                    ui.separator();
-                    // 视图模式切换（分段控件）
-                    if mode_button(ui, &p, "分栏", self.mode == ViewMode::Split).clicked() {
-                        self.set_mode(ViewMode::Split);
-                    }
-                    if mode_button(ui, &p, "编辑", self.mode == ViewMode::Editor).clicked() {
-                        self.set_mode(ViewMode::Editor);
-                    }
-                    if mode_button(ui, &p, "预览", self.mode == ViewMode::Preview).clicked() {
-                        self.set_mode(ViewMode::Preview);
-                    }
-                    ui.separator();
-                    // 查找栏开关
-                    let find_open = self.find.open;
-                    if mode_button(ui, &p, "查找", find_open).clicked() {
-                        if find_open {
-                            self.find.close();
-                        } else {
+                    ui.menu_button("编辑(E)", |ui| {
+                        ui.set_min_width(240.0);
+                        if menu_entry(ui, &p, "查找", "Ctrl+F").clicked() {
                             self.find.open = true;
+                            self.find.replace_visible = false;
                             self.find.focus_input = true;
-                            self.find.jump_first(&self.source);
+                            ui.close();
                         }
-                    }
-                    // 目录只在有预览的时候才有意义
-                    if self.mode != ViewMode::Editor {
+                        if menu_entry(ui, &p, "替换", "Ctrl+H").clicked() {
+                            self.find.open = true;
+                            self.find.replace_visible = true;
+                            self.find.focus_input = true;
+                            ui.close();
+                        }
+                        ui.separator();
+                        if menu_entry(ui, &p, "格式化 JSON", "Shift+Alt+F").clicked() {
+                            match format_json_in_source(&ctx, &mut self.source) {
+                                Ok(_) => {
+                                    self.touch();
+                                    ctx.request_repaint();
+                                }
+                                Err(e) => self.error = Some(format!("JSON 格式化失败: {e}")),
+                            }
+                            ui.close();
+                        }
+                    });
+                    ui.menu_button("视图(V)", |ui| {
+                        ui.set_min_width(240.0);
+                        if menu_entry(ui, &p, "放大", "Ctrl+=").clicked() {
+                            zoom_by(&ctx, 1.1);
+                            ui.close();
+                        }
+                        if menu_entry(ui, &p, "缩小", "Ctrl+-").clicked() {
+                            zoom_by(&ctx, 1.0 / 1.1);
+                            ui.close();
+                        }
+                        if menu_entry(ui, &p, "重置缩放", "Ctrl+0").clicked() {
+                            request_zoom = Some(1.0);
+                            ui.close();
+                        }
+                        ui.separator();
                         let toc_open = self.toc_open;
-                        if mode_button(ui, &p, "目录", toc_open)
-                            .on_hover_text("显示/隐藏预览目录，点击标题快速跳转")
+                        if menu_entry(ui, &p, if toc_open { "隐藏目录" } else { "显示目录" }, "")
                             .clicked()
                         {
                             self.toc_open = !toc_open;
+                            ui.close();
                         }
-                    }
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // 界面缩放比例（不是正文字号）：Ctrl+= 放大、Ctrl+- 缩小，点击重置
-                        let pct = (ctx.zoom_factor() * 100.0).round() as i32;
-                        if ui
-                            .button(format!("{pct}%"))
-                            .on_hover_text("界面缩放：Ctrl+= 放大 / Ctrl+- 缩小，点击重置为 100%")
-                            .clicked()
-                        {
-                            request_zoom = Some(1.0);
-                        }
-                        if ui
-                            .button(if dark { "浅色" } else { "深色" })
-                            .on_hover_text("切换明暗主题")
+                        if menu_entry(ui, &p, if dark { "浅色主题" } else { "深色主题" }, "")
                             .clicked()
                         {
                             self.toggle_theme(&ctx, dark);
+                            ui.close();
                         }
-                        ui.separator();
+                    });
+
+                    ui.add_space(10.0);
+                    // ── 视图模式：连体分段控件 ──
+                    egui::Frame::new()
+                        .fill(p.hover)
+                        .corner_radius(egui::CornerRadius::same(6))
+                        .inner_margin(egui::Margin::symmetric(2, 2))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                if mode_button(ui, &p, "分栏", self.mode == ViewMode::Split).clicked() {
+                                    self.set_mode(ViewMode::Split);
+                                }
+                                if mode_button(ui, &p, "编辑", self.mode == ViewMode::Editor).clicked() {
+                                    self.set_mode(ViewMode::Editor);
+                                }
+                                if mode_button(ui, &p, "预览", self.mode == ViewMode::Preview).clicked() {
+                                    self.set_mode(ViewMode::Preview);
+                                }
+                            });
+                        });
+
+                    // ── 右侧：图标开关 + 文件名（缩放比例已在状态栏） ──
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if icon_button(
+                            ui,
+                            &p,
+                            if dark { Icon::Sun } else { Icon::Moon },
+                            false,
+                            "切换明暗主题",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_theme(&ctx, dark);
+                        }
+                        if self.mode != ViewMode::Editor {
+                            let toc_open = self.toc_open;
+                            if icon_button(ui, &p, Icon::Toc, toc_open, "显示/隐藏预览目录")
+                                .clicked()
+                            {
+                                self.toc_open = !toc_open;
+                            }
+                        }
+                        let find_open = self.find.open;
+                        if icon_button(ui, &p, Icon::Search, find_open, "查找 (Ctrl+F)").clicked() {
+                            if find_open {
+                                self.find.close();
+                            } else {
+                                self.find.open = true;
+                                self.find.focus_input = true;
+                                self.find.jump_first(&self.source);
+                            }
+                        }
+                        ui.add_space(8.0);
                         if let Some(err) = &self.error {
                             ui.label(egui::RichText::new(err).color(p.error).small())
                                 .on_hover_text(err.clone());
                         }
                         if let Some(pp) = &self.path {
-                            // 长文件名中间省略 + 截断，避免压住右侧的缩放/主题按钮
                             let name = elide_middle(&self.file_name(), 30);
                             ui.add(
                                 egui::Label::new(
@@ -816,7 +884,7 @@ impl eframe::App for RambleApp {
                 .frame(
                     egui::Frame::new()
                         .fill(p.panel_bg)
-                        .inner_margin(egui::Margin::symmetric(12, 6))
+                    .inner_margin(egui::Margin::symmetric(10, 6))
                         .stroke(egui::Stroke::new(1.0, p.border)),
                 )
                 .show(ui, |ui| {
@@ -1098,7 +1166,7 @@ fn zoom_by(ctx: &egui::Context, factor: f32) {
     ctx.set_zoom_factor(z);
 }
 
-/// 分段控件风格的模式按钮
+/// 分段控件内的模式按钮：rest 透明、选中 accent 填充（VSCode 风格，不用描边）
 fn mode_button(
     ui: &mut egui::Ui,
     p: &theme::Palette,
@@ -1107,19 +1175,49 @@ fn mode_button(
 ) -> egui::Response {
     ui.add(
         egui::Button::new(
-            egui::RichText::new(label).color(if selected { p.accent } else { p.text }),
+            egui::RichText::new(label)
+                .size(12.0)
+                .color(if selected { p.accent } else { p.text }),
         )
         .fill(if selected {
             p.accent_soft
         } else {
             egui::Color32::TRANSPARENT
         })
-        .stroke(if selected {
-            egui::Stroke::new(1.0, p.accent)
-        } else {
-            egui::Stroke::NONE
-        }),
+        .stroke(egui::Stroke::NONE)
+        .min_size(egui::vec2(44.0, 22.0)),
     )
+}
+
+/// 菜单条目：左对齐文字 + 右对齐快捷键，hover 浅底，整行可点击
+fn menu_entry(
+    ui: &mut egui::Ui,
+    p: &theme::Palette,
+    label: &str,
+    shortcut: &str,
+) -> egui::Response {
+    let width = ui.available_width().max(220.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 4.0, p.hover);
+    }
+    ui.painter().text(
+        rect.left_center() + egui::vec2(8.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.5),
+        p.text,
+    );
+    if !shortcut.is_empty() {
+        ui.painter().text(
+            rect.right_center() - egui::vec2(8.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            shortcut,
+            egui::FontId::proportional(11.0),
+            p.weak_text,
+        );
+    }
+    resp
 }
 
 /// 从内嵌 PNG 解码出窗口图标（任务栏 / Alt+Tab 使用）。
