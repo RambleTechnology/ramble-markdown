@@ -127,7 +127,8 @@ impl RambleApp {
             error: None,
             pending: None,
             quitting: false,
-            mode: ViewMode::Split,
+            // 默认打开为预览模式（仅预览），仍可切换到分栏 / 仅编辑
+            mode: ViewMode::Preview,
             dark: None,
             styled: None,
             title_cache: String::new(),
@@ -504,7 +505,7 @@ impl eframe::App for RambleApp {
         }
 
         // ── 快捷键 ──────────────────────────────────────────────
-        let (key_n, key_o, key_s, key_f, key_h, key_f3, key_esc, zoom_in, zoom_out, zoom_reset, format_json) =
+        let (key_n, key_o, key_s, key_f, key_h, key_f3, key_esc, zoom_in, zoom_out, zoom_reset) =
             ctx.input(|i| {
                 (
                     i.modifiers.command && i.key_pressed(egui::Key::N),
@@ -518,10 +519,21 @@ impl eframe::App for RambleApp {
                         && (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals)),
                     i.modifiers.command && i.key_pressed(egui::Key::Minus),
                     i.modifiers.command && i.key_pressed(egui::Key::Num0),
-                    // Shift+Alt+F 格式化 JSON（选区或当前行）
-                    i.modifiers.shift && i.modifiers.alt && i.key_pressed(egui::Key::F),
                 )
             });
+        // Shift+Alt+F：格式化 JSON（选区 / 当前行 / json 围栏 / 整个文档）。
+        // 必须在检测到按键的同一帧吞掉随之产生的 Text("F") 事件：
+        // egui 的 TextEdit 不过滤带修饰键的文本事件，否则 'F' 会被插入编辑器。
+        let format_json = ctx.input_mut(|i| {
+            let pressed =
+                i.modifiers.shift && i.modifiers.alt && i.key_pressed(egui::Key::F);
+            if pressed {
+                i.events.retain(|e| {
+                    !matches!(e, egui::Event::Text(t) if t == "F" || t == "f")
+                });
+            }
+            pressed
+        });
         if key_n {
             self.request_new();
         }
@@ -559,8 +571,13 @@ impl eframe::App for RambleApp {
         if zoom_reset {
             ctx.set_zoom_factor(1.0);
         }
-        if key_esc && self.find.open {
-            self.find.close();
+        if key_esc {
+            if self.find.open {
+                self.find.close();
+            } else if self.pending.is_some() {
+                // Esc 关闭未保存确认弹窗（等同「取消」）
+                self.pending = None;
+            }
         }
         // Shift+Alt+F：格式化选区或当前行的 JSON
         if format_json {
@@ -929,37 +946,109 @@ impl eframe::App for RambleApp {
         // ── 未保存更改确认对话框 ────────────────────────────────
         if let Some(action) = self.pending.clone() {
             let mut done: Option<Option<bool>> = None;
-            egui::Window::new("未保存的更改")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            // 弹窗期间收回编辑器焦点，避免遮罩后面继续接收键盘输入
+            ctx.memory_mut(|m| m.surrender_focus(pane::editor_id()));
+            // 半透明遮罩：全屏压暗并吞掉点击（Middle 高于面板层，低于 Foreground 的卡片）
+            let screen = ctx.input(|i| i.viewport().inner_rect).unwrap_or_else(|| {
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))
+            });
+            egui::Area::new(egui::Id::new("md_modal_scrim"))
+                .order(egui::Order::Middle)
+                .fixed_pos(screen.min)
+                .interactable(true)
                 .show(&ctx, |ui| {
-                    ui.set_min_width(340.0);
-                    ui.add_space(4.0);
-                    ui.label("当前文档有未保存的更改，要先保存吗？");
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        let save = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new("保存并继续").color(p.accent_text),
-                            )
-                            .fill(p.status_bg),
-                        );
-                        if save.clicked() {
-                            done = Some(Some(true));
-                        }
-                        if ui.button("不保存").clicked() {
-                            done = Some(Some(false));
-                        }
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.button("取消").clicked() {
-                                    done = Some(None);
-                                }
-                            },
-                        );
-                    });
+                    let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    let dark = ui.visuals().dark_mode;
+                    ui.painter().rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_black_alpha(if dark { 110 } else { 70 }),
+                    );
+                });
+            // 居中卡片
+            egui::Area::new(egui::Id::new("md_modal_card"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .interactable(true)
+                .show(&ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(p.toolbar_bg)
+                        .stroke(egui::Stroke::new(1.0, p.border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(22))
+                        .shadow(ui.style().visuals.window_shadow)
+                        .show(ui, |ui| {
+                            ui.set_width(430.0);
+                            // 标题行：警示圆点 + 标题
+                            ui.horizontal(|ui| {
+                                let (dot_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(14.0, 22.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(dot_rect.center(), 4.0, p.error);
+                                ui.label(egui::RichText::new("未保存的更改").strong().size(17.0));
+                            });
+                            ui.add_space(8.0);
+                            ui.label(
+                                egui::RichText::new("当前文档有未保存的更改，要先保存吗？")
+                                    .color(p.weak_text)
+                                    .size(14.0),
+                            );
+                            ui.add_space(16.0);
+                            // 细分隔线
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 1.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().line_segment(
+                                [rect.left_center(), rect.right_center()],
+                                egui::Stroke::new(1.0, p.border),
+                            );
+                            ui.add_space(14.0);
+                            // 按钮行：主操作（保存）在最右，次按钮向左排开
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(2.0);
+                                    let save = ui.add(
+                                        egui::Button::new(
+                                            egui::RichText::new("保存并继续").color(p.accent_text),
+                                        )
+                                        .fill(p.accent)
+                                        .min_size(egui::vec2(112.0, 34.0)),
+                                    );
+                                    if save.clicked() {
+                                        done = Some(Some(true));
+                                    }
+                                    ui.add_space(6.0);
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("不保存").color(p.text),
+                                            )
+                                            .fill(p.hover)
+                                            .min_size(egui::vec2(84.0, 34.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        done = Some(Some(false));
+                                    }
+                                    ui.add_space(6.0);
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("取消").color(p.text),
+                                            )
+                                            .fill(p.hover)
+                                            .min_size(egui::vec2(84.0, 34.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        done = Some(None);
+                                    }
+                                },
+                            );
+                        });
                 });
             match done {
                 Some(Some(true)) => {
@@ -1046,41 +1135,104 @@ fn window_icon() -> Option<egui::IconData> {
     })
 }
 
-/// 从编辑器选区或当前行提取 JSON 文本，格式化后写回 source。
-/// 有选区时格式化选区内容，无选区时格式化光标所在的行。
+/// 从编辑器提取 JSON 并格式化后写回 source。
+/// 提取优先级：选区 → 光标所在行 → 光标所在 ```json 围栏 → 整个文档。
+/// 成功后把光标移到格式化区域的开头（文本已变化，旧的选区偏移会失真）。
 fn format_json_in_source(ctx: &egui::Context, source: &mut String) -> Result<(), String> {
     let id = pane::editor_id();
-    let state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
-    let char_range = state.cursor.char_range();
+    let state = egui::text_edit::TextEditState::load(ctx, id);
+    let char_range = state.as_ref().and_then(|s| s.cursor.char_range());
 
     // CCursorRange 的 index 是 CharIndex（字符偏移），需要转成字节偏移才能切片 String
-    let (start_byte, end_byte) = match char_range {
+    let candidates: Vec<(usize, usize)> = match char_range {
         Some(range) if range.primary.index != range.secondary.index => {
-            // 有选区：取选区范围的字节偏移
+            // 有选区：只格式化选区
             let lo = range.primary.index.min(range.secondary.index);
             let hi = range.primary.index.max(range.secondary.index);
-            (char_to_byte(source, lo), char_to_byte(source, hi))
+            vec![(char_to_byte(source, lo), char_to_byte(source, hi))]
         }
         Some(range) => {
-            // 无选区（primary == secondary）：格式化光标所在的整行
+            // 无选区：依次尝试 当前行 → json 围栏 → 整个文档
             let pos = char_to_byte(source, range.primary.index);
             let line_start = source[..pos].rfind('\n').map(|p| p + 1).unwrap_or(0);
             let line_end = source[pos..].find('\n').map(|p| pos + p).unwrap_or(source.len());
-            (line_start, line_end)
+            let mut spans = vec![(line_start, line_end)];
+            if let Some((fs, fe)) = json_fence_span(source, pos) {
+                spans.push((fs, fe));
+            }
+            spans.push((0, source.len()));
+            spans
         }
-        None => {
-            // 没有光标状态：整个文档
-            (0, source.len())
-        }
+        None => vec![(0, source.len())],
     };
 
-    let original = &source[start_byte..end_byte];
-    if original.trim().is_empty() {
-        return Err("选区为空".to_string());
+    for (start, end) in candidates {
+        if try_format_span(source, start, end) {
+            // 光标放到格式化区域开头，避免旧偏移在新文本里指错位置
+            if let Some(mut st) = state {
+                let start_char = source[..start].chars().count();
+                let ccursor = egui::text::CCursor::new(start_char);
+                st.cursor
+                    .set_char_range(Some(egui::text_selection::CCursorRange::one(ccursor)));
+                egui::text_edit::TextEditState::store(st, ctx, id);
+            }
+            return Ok(());
+        }
     }
-    let formatted = format_json_string(original)?;
-    source.replace_range(start_byte..end_byte, &formatted);
-    Ok(())
+    Err("未找到可格式化的 JSON（已尝试：选区 / 当前行 / json 围栏 / 整个文档）".to_string())
+}
+
+/// 尝试格式化 source 的一个字节区间；成功则原地替换并返回 true
+fn try_format_span(source: &mut String, start: usize, end: usize) -> bool {
+    if end <= start {
+        return false;
+    }
+    let original = &source[start..end];
+    if original.trim().is_empty() {
+        return false;
+    }
+    match format_json_string(original) {
+        Ok(formatted) => {
+            source.replace_range(start..end, &formatted);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 光标所在的 ```json 围栏的内容字节范围（不含围栏行本身）。
+/// 语言标记为 `json` 或留空都视为候选；未闭合的围栏取到文末。
+fn json_fence_span(source: &str, cursor: usize) -> Option<(usize, usize)> {
+    let mut pos = 0usize;
+    // (语言, 开围栏行起点, 内容起点)
+    let mut open: Option<(String, usize, usize)> = None;
+    for line in source.split_inclusive('\n') {
+        let line_start = pos;
+        let line_end = pos + line.len();
+        let t = line.trim();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            if let Some((lang, fence_line, content_start)) = open.take() {
+                // 闭围栏：光标位于两道围栏行之间（含）即视为围栏内
+                if (lang == "json" || lang.is_empty())
+                    && cursor >= fence_line
+                    && cursor <= line_start
+                {
+                    return Some((content_start, line_start));
+                }
+            } else {
+                let lang = t.trim_start_matches(['`', '~']).trim().to_lowercase();
+                open = Some((lang, line_start, line_end));
+            }
+        }
+        pos = line_end;
+    }
+    // 未闭合围栏（正在输入中）：光标在其后即取到文末
+    if let Some((lang, fence_line, content_start)) = open {
+        if (lang == "json" || lang.is_empty()) && cursor >= fence_line {
+            return Some((content_start, source.len()));
+        }
+    }
+    None
 }
 
 /// 字符偏移 → 字节偏移（遍历 char_indices 直到匹配的字符位置）
