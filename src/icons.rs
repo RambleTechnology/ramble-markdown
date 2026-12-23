@@ -29,7 +29,7 @@ pub fn icon_button(
     selected: bool,
     tooltip: &str,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
     let resp = resp.on_hover_text(tooltip);
     let bg = if selected {
         Some(p.accent_soft)
@@ -43,7 +43,7 @@ pub fn icon_button(
     }
     let color = if selected { p.accent } else { p.text };
     let stroke = egui::Stroke::new(1.5, color);
-    paint_icon(ui.painter(), rect.shrink(5.0), icon, stroke);
+    paint_icon(ui.painter(), rect.shrink(3.0), icon, stroke);
     resp
 }
 

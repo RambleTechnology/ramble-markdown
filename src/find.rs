@@ -199,6 +199,15 @@ impl FindState {
 
     /// 查找/替换栏 UI，返回文本是否被修改
     pub fn ui(&mut self, ui: &mut egui::Ui, text: &mut String, error: egui::Color32) -> bool {
+        // 统一查找栏字号：标签 / 按钮 / 输入框 / 复选框同一字号，避免大小不一
+        let st = ui.style_mut();
+        for ts in [
+            egui::TextStyle::Body,
+            egui::TextStyle::Button,
+            egui::TextStyle::Small,
+        ] {
+            st.text_styles.insert(ts, egui::FontId::proportional(12.0));
+        }
         let mut changed = false;
         let mut do_next = false;
         let mut do_prev = false;
@@ -213,6 +222,7 @@ impl FindState {
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .id(egui::Id::new("find-query"))
+                    .font(egui::TextStyle::Body)
                     .desired_width(200.0)
                     .hint_text("输入要查找的内容"),
             );
@@ -258,6 +268,7 @@ impl FindState {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.replacement)
                         .id(egui::Id::new("find-replace"))
+                        .font(egui::TextStyle::Body)
                         .desired_width(160.0)
                         .hint_text("替换内容"),
                 );

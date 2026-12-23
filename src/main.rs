@@ -611,13 +611,14 @@ impl eframe::App for RambleApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().interact_size.y = 20.0;
                     // 品牌仅保留圆点（名称已在窗口标题）
-                    let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 4.0, p.accent);
+                    let (dot, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, p.accent);
                     ui.add_space(6.0);
 
                     // ── 菜单条：文件操作收进下拉 ──
-                    ui.menu_button("文件(F)", |ui| {
+                    ui.menu_button(egui::RichText::new("文件(F)").size(12.0), |ui| {
                         ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "新建", "Ctrl+N").clicked() {
                             self.request_new();
@@ -684,7 +685,7 @@ impl eframe::App for RambleApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button("编辑(E)", |ui| {
+                    ui.menu_button(egui::RichText::new("编辑(E)").size(12.0), |ui| {
                         ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "查找", "Ctrl+F").clicked() {
                             self.find.open = true;
@@ -710,7 +711,7 @@ impl eframe::App for RambleApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button("视图(V)", |ui| {
+                    ui.menu_button(egui::RichText::new("视图(V)").size(12.0), |ui| {
                         ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "放大", "Ctrl+=").clicked() {
                             zoom_by(&ctx, 1.1);
@@ -745,7 +746,7 @@ impl eframe::App for RambleApp {
                     egui::Frame::new()
                         .fill(p.hover)
                         .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(2, 2))
+                        .inner_margin(egui::Margin::symmetric(1, 1))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -884,7 +885,7 @@ impl eframe::App for RambleApp {
                 .frame(
                     egui::Frame::new()
                         .fill(p.panel_bg)
-                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .inner_margin(egui::Margin::symmetric(10, 3))
                         .stroke(egui::Stroke::new(1.0, p.border)),
                 )
                 .show(ui, |ui| {
@@ -1176,7 +1177,7 @@ fn mode_button(
     ui.add(
         egui::Button::new(
             egui::RichText::new(label)
-                .size(12.0)
+                .size(11.5)
                 .color(if selected { p.accent } else { p.text }),
         )
         .fill(if selected {
@@ -1185,7 +1186,7 @@ fn mode_button(
             egui::Color32::TRANSPARENT
         })
         .stroke(egui::Stroke::NONE)
-        .min_size(egui::vec2(44.0, 22.0)),
+        .min_size(egui::vec2(40.0, 20.0)),
     )
 }
 
