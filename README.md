@@ -4,7 +4,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-2024_edition-orange)
 ![egui](https://img.shields.io/badge/UI-eframe%2Fegui-blue)
-![version](https://img.shields.io/badge/version-0.7.1-green)
+![version](https://img.shields.io/badge/version-0.7.2-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 ---
@@ -399,6 +399,13 @@ cargo test
 
 ## 📝 更新日志
 
+### v0.7.2
+
+- **工具栏改为 VSCode 风格**：文件/编辑/视图收进菜单条，查找/目录/主题改单线图标，视图模式为连体分段控件
+- 工具栏更紧凑：字号与高度收紧，菜单弹窗宽度按内容自适应
+- **查找栏字号统一**：标签/按钮/输入框/复选框同一字号
+- 界面缩放限制 50%–300%
+
 ### v0.7.1
 
 - **默认打开改为预览模式**：启动即全宽阅读，无需手动切换；工具栏仍可一键切回分栏 / 仅编辑
@@ -410,13 +417,6 @@ cargo test
 - 修复 **表格文字无法选中复制**：单元格改用可选择文本渲染，支持鼠标拖拽选中 + `Ctrl + C` 复制
 - 修复查找「下一个」不定位到搜索位置的问题
 - 表格换行内容显示优化
-
-### v0.6.0
-
-- 预览新增 **目录索引与导航**：右侧目录面板按标题层级展示，高亮当前章节，点击标题滚动到对应位置（工具栏「目录」按钮开关）
-- 修复 **预览长行显示不全**：表格改为自绘，列宽按可用宽度分配、单元格内自动换行，宽表格不再被裁掉
-- 修复多表格共用排版状态导致的单元格文字重叠
-- 预览正文与代码块恢复按内容列宽换行
 
 ---
 

@@ -611,7 +611,7 @@ impl eframe::App for RambleApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.spacing_mut().interact_size.y = 20.0;
+                    ui.spacing_mut().interact_size.y = 18.0;
                     // 品牌仅保留圆点（名称已在窗口标题）
                     let (dot, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
                     ui.painter().circle_filled(dot.center(), 3.0, p.accent);
@@ -619,7 +619,6 @@ impl eframe::App for RambleApp {
 
                     // ── 菜单条：文件操作收进下拉 ──
                     ui.menu_button(egui::RichText::new("文件(F)").size(12.0), |ui| {
-                        ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "新建", "Ctrl+N").clicked() {
                             self.request_new();
                             ui.close();
@@ -686,7 +685,6 @@ impl eframe::App for RambleApp {
                         }
                     });
                     ui.menu_button(egui::RichText::new("编辑(E)").size(12.0), |ui| {
-                        ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "查找", "Ctrl+F").clicked() {
                             self.find.open = true;
                             self.find.replace_visible = false;
@@ -712,7 +710,6 @@ impl eframe::App for RambleApp {
                         }
                     });
                     ui.menu_button(egui::RichText::new("视图(V)").size(12.0), |ui| {
-                        ui.set_min_width(240.0);
                         if menu_entry(ui, &p, "放大", "Ctrl+=").clicked() {
                             zoom_by(&ctx, 1.1);
                             ui.close();
@@ -885,7 +882,7 @@ impl eframe::App for RambleApp {
                 .frame(
                     egui::Frame::new()
                         .fill(p.panel_bg)
-                    .inner_margin(egui::Margin::symmetric(10, 3))
+                    .inner_margin(egui::Margin::symmetric(10, 2))
                         .stroke(egui::Stroke::new(1.0, p.border)),
                 )
                 .show(ui, |ui| {
@@ -1186,7 +1183,7 @@ fn mode_button(
             egui::Color32::TRANSPARENT
         })
         .stroke(egui::Stroke::NONE)
-        .min_size(egui::vec2(40.0, 20.0)),
+        .min_size(egui::vec2(38.0, 18.0)),
     )
 }
 
@@ -1197,8 +1194,17 @@ fn menu_entry(
     label: &str,
     shortcut: &str,
 ) -> egui::Response {
-    let width = ui.available_width().max(220.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
+    let font = egui::FontId::proportional(12.5);
+    let sfont = egui::FontId::proportional(11.0);
+    let lw = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), p.text).size().x);
+    let sw = if shortcut.is_empty() {
+        0.0
+    } else {
+        ui.fonts_mut(|f| f.layout_no_wrap(shortcut.to_owned(), sfont.clone(), p.weak_text).size().x)
+    };
+    let gap = if shortcut.is_empty() { 0.0 } else { 24.0 };
+    let width = (8.0 + lw + gap + sw + 8.0).ceil();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, 4.0, p.hover);
     }
