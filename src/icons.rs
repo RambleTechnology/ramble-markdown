@@ -42,17 +42,19 @@ pub fn icon_button(
         ui.painter().rect_filled(rect, 4.0, fill);
     }
     let color = if selected { p.accent } else { p.text };
-    let stroke = egui::Stroke::new(1.5, color);
-    paint_icon(ui.painter(), rect.shrink(2.0), icon, stroke);
+    let stroke = egui::Stroke::new(1.25, color);
+    paint_icon(ui.painter(), rect.shrink(3.5), icon, stroke);
     resp
 }
 
 /// 在 16×16 盒内描边绘制图标
 fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, stroke: egui::Stroke) {
-    let pt = |x: f32, y: f32| rect.min + egui::vec2(x, y);
+    // 图标逻辑坐标为 16×16，按实际盒宽等比缩放
+    let s = rect.width() / 16.0;
+    let pt = |x: f32, y: f32| rect.min + egui::vec2(x * s, y * s);
     match icon {
         Icon::Search => {
-            painter.circle_stroke(pt(7.0, 7.0), 4.2, stroke);
+            painter.circle_stroke(pt(7.0, 7.0), 4.2 * s, stroke);
             painter.line_segment([pt(10.2, 10.2), pt(14.0, 14.0)], stroke);
         }
         Icon::Toc => {
@@ -61,12 +63,15 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, stroke: egu
             painter.line_segment([pt(2.0, 12.0), pt(14.0, 12.0)], stroke);
         }
         Icon::Sun => {
-            painter.circle_stroke(pt(8.0, 8.0), 3.0, stroke);
+            painter.circle_stroke(pt(8.0, 8.0), 3.0 * s, stroke);
             for i in 0..8 {
                 let a = std::f32::consts::TAU * i as f32 / 8.0;
-                let (s, c) = a.sin_cos();
+                let (sine, cos) = a.sin_cos();
                 painter.line_segment(
-                    [pt(8.0 + c * 4.6, 8.0 + s * 4.6), pt(8.0 + c * 6.6, 8.0 + s * 6.6)],
+                    [
+                        pt(8.0 + cos * 4.6, 8.0 + sine * 4.6),
+                        pt(8.0 + cos * 6.6, 8.0 + sine * 6.6),
+                    ],
                     stroke,
                 );
             }

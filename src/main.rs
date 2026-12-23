@@ -637,42 +637,51 @@ impl eframe::App for RambleApp {
                         }
                         ui.separator();
                         let recent_count = self.recent.items().len();
-                        ui.menu_button(format!("最近打开 ({recent_count})"), |ui| {
-                            ui.set_min_width(360.0);
-                            if recent_count == 0 {
-                                ui.label(egui::RichText::new("暂无记录").weak());
-                            }
-                            for rp in self.recent.items() {
-                                let name = rp
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().to_string())
-                                    .unwrap_or_else(|| rp.display().to_string());
-                                let label = if rp.exists() {
-                                    egui::RichText::new(name)
-                                } else {
-                                    egui::RichText::new(format!("{name}（已不存在）")).weak()
-                                };
-                                if ui
-                                    .button(label)
-                                    .on_hover_text(rp.display().to_string())
-                                    .clicked()
-                                {
-                                    if rp.exists() {
-                                        open_recent = Some(rp.clone());
+                        ui.menu_button(
+                            egui::RichText::new(format!("最近打开 ({recent_count})")).size(12.0),
+                            |ui| {
+                                if recent_count == 0 {
+                                    ui.label(egui::RichText::new("暂无记录").size(12.0).weak());
+                                }
+                                for rp in self.recent.items() {
+                                    let full = rp
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| rp.display().to_string());
+                                    // 超长文件名仅展示前 10 字符 + ...，完整路径靠 hover
+                                    let name = ellipsize(&full, 10);
+                                    let label = if rp.exists() {
+                                        egui::RichText::new(name).size(12.0)
                                     } else {
-                                        dead_recent = Some(rp.clone());
+                                        egui::RichText::new(format!("{name}（已不存在）"))
+                                            .size(12.0)
+                                            .weak()
+                                    };
+                                    if ui
+                                        .button(label)
+                                        .on_hover_text(rp.display().to_string())
+                                        .clicked()
+                                    {
+                                        if rp.exists() {
+                                            open_recent = Some(rp.clone());
+                                        } else {
+                                            dead_recent = Some(rp.clone());
+                                        }
+                                        ui.close();
                                     }
-                                    ui.close();
                                 }
-                            }
-                            if recent_count > 0 {
-                                ui.separator();
-                                if ui.button("清除列表").clicked() {
-                                    clear_recent = true;
-                                    ui.close();
+                                if recent_count > 0 {
+                                    ui.separator();
+                                    if ui
+                                        .button(egui::RichText::new("清除列表").size(12.0))
+                                        .clicked()
+                                    {
+                                        clear_recent = true;
+                                        ui.close();
+                                    }
                                 }
-                            }
-                        });
+                            },
+                        );
                         ui.separator();
                         if menu_entry(ui, &p, "退出", "").clicked() {
                             if self.dirty {
@@ -1159,6 +1168,17 @@ fn elide_middle(s: &str, max_chars: usize) -> String {
     out
 }
 
+/// 超过 max 个字符时截断为前 max 字符 + "..."
+fn ellipsize(s: &str, max: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max {
+        return s.to_owned();
+    }
+    let mut out: String = chars[..max].iter().collect();
+    out.push_str("...");
+    out
+}
+
 fn zoom_by(ctx: &egui::Context, factor: f32) {
     let z = (ctx.zoom_factor() * factor).clamp(0.5, 3.0);
     ctx.set_zoom_factor(z);
@@ -1194,7 +1214,7 @@ fn menu_entry(
     label: &str,
     shortcut: &str,
 ) -> egui::Response {
-    let font = egui::FontId::proportional(12.5);
+    let font = egui::FontId::proportional(12.0);
     let sfont = egui::FontId::proportional(11.0);
     let lw = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), p.text).size().x);
     let sw = if shortcut.is_empty() {
