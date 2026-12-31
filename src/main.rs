@@ -854,14 +854,14 @@ impl eframe::App for RambleApp {
                         }
                         ui.add_space(8.0);
                         if let Some(err) = &self.error {
-                            ui.label(egui::RichText::new(err).color(p.error).small())
+                            ui.label(egui::RichText::new(err).color(p.error).size(sf))
                                 .on_hover_text(err.clone());
                         }
                         if let Some(pp) = &self.path {
                             let name = elide_middle(&self.file_name(), 30);
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(name).color(p.weak_text).small(),
+                                    egui::RichText::new(name).color(p.weak_text).size(sf),
                                 )
                                 .truncate(),
                             )
@@ -909,17 +909,17 @@ impl eframe::App for RambleApp {
                     );
                     ui.label(
                         egui::RichText::new(if self.dirty { "未保存" } else { "已保存" })
-                            .small()
+                            .size(sf)
                             .color(white),
                     );
                     ui.separator();
                     let stats = self.stats().to_owned();
-                    ui.label(egui::RichText::new(stats).small().color(white));
+                    ui.label(egui::RichText::new(stats).size(sf).color(white));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // 右下角版本标识
                         ui.label(
                             egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .small()
+                                .size(sf)
                                 .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 190)),
                         )
                         .on_hover_text("Ramble Markdown 版本");
@@ -930,7 +930,7 @@ impl eframe::App for RambleApp {
                                 "{} · {zoom}% · Ctrl+F 查找",
                                 self.mode_hint()
                             ))
-                            .small()
+                            .size(sf)
                             .color(white),
                         );
                     });
