@@ -18,6 +18,7 @@ mod icons;
 mod mermaid;
 mod pane;
 mod recent;
+mod settings;
 mod svg_loader;
 mod table;
 mod theme;
@@ -29,6 +30,7 @@ use find::FindState;
 use icons::{icon_button, Icon};
 use mermaid::MermaidCache;
 use recent::RecentFiles;
+use settings::{Settings, ThemeChoice};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -87,10 +89,16 @@ struct RambleApp {
     quitting: bool,
     /// 视图模式
     mode: ViewMode,
-    /// 当前主题（None = 尚未初始化，跟随系统）
+    /// 当前主题（None = 尚未初始化）
     dark: Option<bool>,
-    /// 已应用的样式主题（避免每帧重复设置 visuals）
-    styled: Option<bool>,
+    /// 启动时捕获的系统深浅（供「跟随系统」使用）
+    system_dark: bool,
+    /// 已应用的样式（dark, ui_font, text_font），避免每帧重复设置 visuals
+    styled: Option<(bool, f32, f32)>,
+    /// 用户设置（主题/字号/缩放，持久化）
+    settings: Settings,
+    /// 设置面板是否打开
+    settings_open: bool,
     /// 上次写入窗口标题的内容（避免每帧重复分配并调用系统接口）
     title_cache: String,
     // ── 缓存与内存控制 ────────────────────────────
@@ -132,7 +140,10 @@ impl RambleApp {
             // 默认打开为预览模式（仅预览），仍可切换到分栏 / 仅编辑
             mode: ViewMode::Preview,
             dark: None,
+            system_dark: false,
             styled: None,
+            settings: Settings::load(),
+            settings_open: false,
             title_cache: String::new(),
             stats_text: String::new(),
             stats_dirty: true,
@@ -321,15 +332,42 @@ impl RambleApp {
     }
 
     fn toggle_theme(&mut self, ctx: &egui::Context, dark: bool) {
-        self.dark = Some(!dark);
-        ctx.set_theme(if dark {
-            egui::Theme::Light
-        } else {
-            egui::Theme::Dark
-        });
+        self.set_theme_choice(
+            ctx,
+            if dark { ThemeChoice::Light } else { ThemeChoice::Dark },
+        );
+    }
+
+    /// 写入主题选择并立即应用 + 落盘
+    fn set_theme_choice(&mut self, ctx: &egui::Context, choice: ThemeChoice) {
+        self.settings.theme = choice;
+        self.settings.save();
+        self.apply_settings(ctx);
+    }
+
+    /// 把设置（主题/缩放）应用到上下文；字号由 styled 比对在下一帧生效
+    fn apply_settings(&mut self, ctx: &egui::Context) {
+        let dark = self.settings.resolved_dark(self.system_dark);
+        self.dark = Some(dark);
+        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        ctx.set_zoom_factor(self.settings.zoom);
         // 图表配色随主题变化，需要重新渲染；旧纹理同时释放
         self.needs_prepare = true;
         self.release_images = true;
+    }
+
+    /// 设置界面缩放（clamp + 落盘）
+    fn set_zoom(&mut self, ctx: &egui::Context, z: f32) {
+        let z = z.clamp(Settings::ZOOM_MIN, Settings::ZOOM_MAX);
+        self.settings.zoom = z;
+        self.settings.save();
+        ctx.set_zoom_factor(z);
+    }
+
+    /// 按倍率缩放界面
+    fn zoom_by(&mut self, ctx: &egui::Context, factor: f32) {
+        let z = ctx.zoom_factor() * factor;
+        self.set_zoom(ctx, z);
     }
 
     /// 文档统计（按需计算并缓存，避免每帧扫描全文）
@@ -403,6 +441,7 @@ impl RambleApp {
             return;
         }
         let current = self.current_heading();
+        let tf = self.settings.text_font_size;
         let mut jump: Option<usize> = None;
         egui::Panel::right("toc_panel")
             .resizable(true)
@@ -417,7 +456,7 @@ impl RambleApp {
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("目录")
-                        .size(12.5)
+                        .size(tf - 1.0)
                         .strong()
                         .color(p.weak_text),
                 );
@@ -431,9 +470,9 @@ impl RambleApp {
                             ui.horizontal(|ui| {
                                 ui.add_space(indent);
                                 let mut text = egui::RichText::new(&h.title).size(if h.level <= 2 {
-                                    12.5
+                                    tf - 1.0
                                 } else {
-                                    12.0
+                                    tf - 1.5
                                 });
                                 text = if Some(i) == current {
                                     text.color(p.accent).strong()
@@ -462,15 +501,21 @@ impl eframe::App for RambleApp {
 
         // 主题初始化（跟随系统）与应用全局样式
         if self.dark.is_none() {
-            self.dark = Some(ctx.theme() == egui::Theme::Dark);
+            self.system_dark = ctx.theme() == egui::Theme::Dark;
+            self.dark = Some(self.settings.resolved_dark(self.system_dark));
+            ctx.set_zoom_factor(self.settings.zoom);
             assets::configure(&ctx);
         }
         let dark = self.dark.unwrap_or(true);
-        if self.styled != Some(dark) {
-            theme::apply_style(&ctx, dark);
-            self.styled = Some(dark);
+        let uf = self.settings.ui_font_size;
+        let tf = self.settings.text_font_size;
+        if self.styled != Some((dark, uf, tf)) {
+            theme::apply_style(&ctx, dark, uf, tf);
+            self.styled = Some((dark, uf, tf));
         }
         let p = theme::palette(dark);
+        // 二级菜单 / 状态栏小字 = 界面字号 - 1
+        let sf = uf - 1.0;
 
         // 切换文档 / 主题后释放图片纹理，避免显存与像素缓存长期叠加
         if self.release_images {
@@ -565,13 +610,13 @@ impl eframe::App for RambleApp {
         }
         // Ctrl+= / Ctrl+- / Ctrl+0 缩放界面
         if zoom_in {
-            zoom_by(&ctx, 1.1);
+            self.zoom_by(&ctx, 1.1);
         }
         if zoom_out {
-            zoom_by(&ctx, 1.0 / 1.1);
+            self.zoom_by(&ctx, 1.0 / 1.1);
         }
         if zoom_reset {
-            ctx.set_zoom_factor(1.0);
+            self.set_zoom(&ctx, 1.0);
         }
         if key_esc {
             if self.find.open {
@@ -579,6 +624,8 @@ impl eframe::App for RambleApp {
             } else if self.pending.is_some() {
                 // Esc 关闭未保存确认弹窗（等同「取消」）
                 self.pending = None;
+            } else if self.settings_open {
+                self.settings_open = false;
             }
         }
         // Shift+Alt+F：格式化选区或当前行的 JSON
@@ -605,43 +652,47 @@ impl eframe::App for RambleApp {
             .frame(
                 egui::Frame::new()
                     .fill(p.toolbar_bg)
-                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .inner_margin(egui::Margin::symmetric(10, 4))
                     .stroke(egui::Stroke::new(1.0, p.border)),
             )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                // 交叉轴居中：菜单按钮 / 分段控件 / 图标高度不同，居中对齐保证同一水平线
+                ui.with_layout(
+                    egui::Layout::left_to_right(egui::Align::Center)
+                        .with_cross_align(egui::Align::Center),
+                    |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.spacing_mut().interact_size.y = 16.0;
                     // 品牌仅保留圆点（名称已在窗口标题）
                     let (dot, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
                     ui.painter().circle_filled(dot.center(), 3.0, p.accent);
                     ui.add_space(6.0);
 
                     // ── 菜单条：文件操作收进下拉 ──
-                    ui.menu_button(egui::RichText::new("文件(F)").size(12.0), |ui| {
-                        if menu_entry(ui, &p, "新建", "Ctrl+N").clicked() {
+                    ui.menu_button(egui::RichText::new("文件(F)").size(uf), |ui| {
+                        if menu_entry(ui, &p, sf, "新建", "Ctrl+N").clicked() {
                             self.request_new();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "打开…", "Ctrl+O").clicked() {
+                        if menu_entry(ui, &p, sf, "打开…", "Ctrl+O").clicked() {
                             self.open_dialog();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "保存", "Ctrl+S").clicked() {
+                        if menu_entry(ui, &p, sf, "保存", "Ctrl+S").clicked() {
                             self.save();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "另存为…", "").clicked() {
+                        if menu_entry(ui, &p, sf, "另存为…", "").clicked() {
                             self.save_as();
                             ui.close();
                         }
                         ui.separator();
                         let recent_count = self.recent.items().len();
                         ui.menu_button(
-                            egui::RichText::new(format!("最近打开 ({recent_count})")).size(12.0),
+                            egui::RichText::new(format!("最近打开 ({recent_count})")).size(sf),
                             |ui| {
                                 if recent_count == 0 {
-                                    ui.label(egui::RichText::new("暂无记录").size(12.0).weak());
+                                    ui.label(egui::RichText::new("暂无记录").size(sf).weak());
                                 }
                                 for rp in self.recent.items() {
                                     let full = rp
@@ -651,10 +702,10 @@ impl eframe::App for RambleApp {
                                     // 超长文件名仅展示前 10 字符 + ...，完整路径靠 hover
                                     let name = ellipsize(&full, 10);
                                     let label = if rp.exists() {
-                                        egui::RichText::new(name).size(12.0)
+                                        egui::RichText::new(name).size(sf)
                                     } else {
                                         egui::RichText::new(format!("{name}（已不存在）"))
-                                            .size(12.0)
+                                            .size(sf)
                                             .weak()
                                     };
                                     if ui
@@ -673,7 +724,7 @@ impl eframe::App for RambleApp {
                                 if recent_count > 0 {
                                     ui.separator();
                                     if ui
-                                        .button(egui::RichText::new("清除列表").size(12.0))
+                                        .button(egui::RichText::new("清除列表").size(sf))
                                         .clicked()
                                     {
                                         clear_recent = true;
@@ -683,7 +734,7 @@ impl eframe::App for RambleApp {
                             },
                         );
                         ui.separator();
-                        if menu_entry(ui, &p, "退出", "").clicked() {
+                        if menu_entry(ui, &p, sf, "退出", "").clicked() {
                             if self.dirty {
                                 self.pending = Some(PendingAction::Exit);
                             } else {
@@ -693,21 +744,21 @@ impl eframe::App for RambleApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button(egui::RichText::new("编辑(E)").size(12.0), |ui| {
-                        if menu_entry(ui, &p, "查找", "Ctrl+F").clicked() {
+                    ui.menu_button(egui::RichText::new("编辑(E)").size(uf), |ui| {
+                        if menu_entry(ui, &p, sf, "查找", "Ctrl+F").clicked() {
                             self.find.open = true;
                             self.find.replace_visible = false;
                             self.find.focus_input = true;
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "替换", "Ctrl+H").clicked() {
+                        if menu_entry(ui, &p, sf, "替换", "Ctrl+H").clicked() {
                             self.find.open = true;
                             self.find.replace_visible = true;
                             self.find.focus_input = true;
                             ui.close();
                         }
                         ui.separator();
-                        if menu_entry(ui, &p, "格式化 JSON", "Shift+Alt+F").clicked() {
+                        if menu_entry(ui, &p, sf, "格式化 JSON", "Shift+Alt+F").clicked() {
                             match format_json_in_source(&ctx, &mut self.source) {
                                 Ok(_) => {
                                     self.touch();
@@ -718,31 +769,36 @@ impl eframe::App for RambleApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button(egui::RichText::new("视图(V)").size(12.0), |ui| {
-                        if menu_entry(ui, &p, "放大", "Ctrl+=").clicked() {
-                            zoom_by(&ctx, 1.1);
+                    ui.menu_button(egui::RichText::new("视图(V)").size(uf), |ui| {
+                        if menu_entry(ui, &p, sf, "放大", "Ctrl+=").clicked() {
+                            self.zoom_by(&ctx, 1.1);
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "缩小", "Ctrl+-").clicked() {
-                            zoom_by(&ctx, 1.0 / 1.1);
+                        if menu_entry(ui, &p, sf, "缩小", "Ctrl+-").clicked() {
+                            self.zoom_by(&ctx, 1.0 / 1.1);
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "重置缩放", "Ctrl+0").clicked() {
+                        if menu_entry(ui, &p, sf, "重置缩放", "Ctrl+0").clicked() {
                             request_zoom = Some(1.0);
                             ui.close();
                         }
                         ui.separator();
                         let toc_open = self.toc_open;
-                        if menu_entry(ui, &p, if toc_open { "隐藏目录" } else { "显示目录" }, "")
+                        if menu_entry(ui, &p, sf, if toc_open { "隐藏目录" } else { "显示目录" }, "")
                             .clicked()
                         {
                             self.toc_open = !toc_open;
                             ui.close();
                         }
-                        if menu_entry(ui, &p, if dark { "浅色主题" } else { "深色主题" }, "")
+                        if menu_entry(ui, &p, sf, if dark { "浅色主题" } else { "深色主题" }, "")
                             .clicked()
                         {
                             self.toggle_theme(&ctx, dark);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if menu_entry(ui, &p, sf, "设置…", "").clicked() {
+                            self.settings_open = true;
                             ui.close();
                         }
                     });
@@ -752,7 +808,7 @@ impl eframe::App for RambleApp {
                     egui::Frame::new()
                         .fill(p.hover)
                         .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(1, 1))
+                        .inner_margin(egui::Margin::symmetric(2, 0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -802,14 +858,14 @@ impl eframe::App for RambleApp {
                         }
                         ui.add_space(8.0);
                         if let Some(err) = &self.error {
-                            ui.label(egui::RichText::new(err).color(p.error).small())
+                            ui.label(egui::RichText::new(err).color(p.error).size(sf))
                                 .on_hover_text(err.clone());
                         }
                         if let Some(pp) = &self.path {
                             let name = elide_middle(&self.file_name(), 30);
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(name).color(p.weak_text).small(),
+                                    egui::RichText::new(name).color(p.weak_text).size(sf),
                                 )
                                 .truncate(),
                             )
@@ -820,7 +876,7 @@ impl eframe::App for RambleApp {
             });
 
         if let Some(z) = request_zoom {
-            ctx.set_zoom_factor(z.clamp(0.5, 3.0));
+            self.set_zoom(&ctx, z);
         }
         if let Some(pth) = open_recent {
             self.open_path(pth);
@@ -857,17 +913,17 @@ impl eframe::App for RambleApp {
                     );
                     ui.label(
                         egui::RichText::new(if self.dirty { "未保存" } else { "已保存" })
-                            .small()
+                            .size(sf)
                             .color(white),
                     );
                     ui.separator();
                     let stats = self.stats().to_owned();
-                    ui.label(egui::RichText::new(stats).small().color(white));
+                    ui.label(egui::RichText::new(stats).size(sf).color(white));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // 右下角版本标识
                         ui.label(
                             egui::RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .small()
+                                .size(sf)
                                 .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 190)),
                         )
                         .on_hover_text("Ramble Markdown 版本");
@@ -878,7 +934,7 @@ impl eframe::App for RambleApp {
                                 "{} · {zoom}% · Ctrl+F 查找",
                                 self.mode_hint()
                             ))
-                            .small()
+                            .size(sf)
                             .color(white),
                         );
                     });
@@ -895,7 +951,7 @@ impl eframe::App for RambleApp {
                         .stroke(egui::Stroke::new(1.0, p.border)),
                 )
                 .show(ui, |ui| {
-                    let changed = self.find.ui(ui, &mut self.source, p.error);
+                    let changed = self.find.ui(ui, &mut self.source, p.error, uf);
                     if changed {
                         self.touch();
                         ctx.request_repaint();
@@ -1146,6 +1202,148 @@ impl eframe::App for RambleApp {
             }
         }
 
+        // ── 设置面板 ────────────────────────────────────────────
+        if self.settings_open {
+            let mut close = false;
+            let mut reset = false;
+            let screen = ctx.input(|i| i.viewport().inner_rect).unwrap_or_else(|| {
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))
+            });
+            egui::Area::new(egui::Id::new("settings_scrim"))
+                .order(egui::Order::Middle)
+                .fixed_pos(screen.min)
+                .interactable(true)
+                .show(&ctx, |ui| {
+                    let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    let dark = ui.visuals().dark_mode;
+                    ui.painter().rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_black_alpha(if dark { 110 } else { 70 }),
+                    );
+                    if resp.clicked() {
+                        close = true;
+                    }
+                });
+            egui::Area::new(egui::Id::new("settings_card"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .interactable(true)
+                .show(&ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(p.toolbar_bg)
+                        .stroke(egui::Stroke::new(1.0, p.border))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::same(16))
+                        .shadow(ui.style().visuals.window_shadow)
+                        .show(ui, |ui| {
+                            // 弹窗内统一紧凑字号，避免滑杆/按钮偏大
+                            let st = ui.style_mut();
+                            for ts in [
+                                egui::TextStyle::Body,
+                                egui::TextStyle::Button,
+                                egui::TextStyle::Small,
+                            ] {
+                                st.text_styles.insert(ts, egui::FontId::proportional(uf));
+                            }
+                            // 全局 VSCode 样式把 inactive.bg_fill 设为透明（按钮 rest 透明），
+                            // 而滑杆轨道正是用该色绘制 → 弹窗内局部恢复可见轨道色
+                            st.visuals.widgets.inactive.bg_fill =
+                                egui::Color32::from_gray(if dark { 0x3a } else { 0xd0 });
+                            st.spacing.slider_rail_height = 4.0;
+                            ui.set_width(340.0);
+                            ui.label(egui::RichText::new("设置").strong().size(15.0));
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("主题").size(uf).color(p.weak_text));
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                for (choice, label) in [
+                                    (ThemeChoice::System, "跟随系统"),
+                                    (ThemeChoice::Dark, "深色"),
+                                    (ThemeChoice::Light, "浅色"),
+                                ] {
+                                    if mode_button(ui, &p, label, self.settings.theme == choice)
+                                        .clicked()
+                                    {
+                                        self.set_theme_choice(&ctx, choice);
+                                    }
+                                }
+                            });
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("界面字号").size(uf).color(p.weak_text));
+                            let mut ufs = self.settings.ui_font_size;
+                            let r_uf = ui.add(
+                                egui::Slider::new(&mut ufs, Settings::UI_FONT_MIN..=Settings::UI_FONT_MAX)
+                                    .step_by(0.5)
+                                    .trailing_fill(true),
+                            );
+                            // 拖动结束（或单击轨道）才应用，避免拖动中界面实时变形
+                            if (r_uf.drag_stopped() || (r_uf.changed() && !r_uf.dragged()))
+                                && ufs != self.settings.ui_font_size
+                            {
+                                self.settings.ui_font_size = ufs;
+                                self.settings.save();
+                            }
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new("正文字号").size(uf).color(p.weak_text));
+                            let mut tfs = self.settings.text_font_size;
+                            let r_tf = ui.add(
+                                egui::Slider::new(&mut tfs, Settings::TEXT_FONT_MIN..=Settings::TEXT_FONT_MAX)
+                                    .step_by(0.5)
+                                    .trailing_fill(true),
+                            );
+                            if (r_tf.drag_stopped() || (r_tf.changed() && !r_tf.dragged()))
+                                && tfs != self.settings.text_font_size
+                            {
+                                self.settings.text_font_size = tfs;
+                                self.settings.save();
+                            }
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new("界面缩放").size(uf).color(p.weak_text));
+                            // 步进器而非滑块：点一下 ±10%，避免拖动缩放自身形成的反馈回路
+                            ui.horizontal(|ui| {
+                                if ui.button("−").on_hover_text("缩小 10%").clicked() {
+                                    self.set_zoom(&ctx, self.settings.zoom - 0.1);
+                                }
+                                ui.label(
+                                    egui::RichText::new(format!("{:.0}%", self.settings.zoom * 100.0))
+                                        .size(uf),
+                                );
+                                if ui.button("＋").on_hover_text("放大 10%").clicked() {
+                                    self.set_zoom(&ctx, self.settings.zoom + 0.1);
+                                }
+                            });
+                            ui.add_space(12.0);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui
+                                    .add(egui::Button::new("关闭").fill(egui::Color32::TRANSPARENT))
+                                    .clicked()
+                                {
+                                    close = true;
+                                }
+                                ui.add_space(6.0);
+                                if ui
+                                    .add(
+                                        egui::Button::new("恢复默认")
+                                            .fill(egui::Color32::TRANSPARENT),
+                                    )
+                                    .clicked()
+                                {
+                                    reset = true;
+                                }
+                            });
+                        });
+                });
+            if reset {
+                self.settings = Settings::default();
+                self.settings.save();
+                self.apply_settings(&ctx);
+            }
+            if close {
+                self.settings_open = false;
+            }
+        }
+
         // 只在预览落后或需要把滚动随动写回对侧时再重绘，空闲时不再空转
         if self.needs_prepare || self.apply_ed.is_some() || self.apply_pv.is_some() {
             ctx.request_repaint();
@@ -1179,11 +1377,6 @@ fn ellipsize(s: &str, max: usize) -> String {
     out
 }
 
-fn zoom_by(ctx: &egui::Context, factor: f32) {
-    let z = (ctx.zoom_factor() * factor).clamp(0.5, 3.0);
-    ctx.set_zoom_factor(z);
-}
-
 /// 分段控件内的模式按钮：rest 透明、选中 accent 填充（VSCode 风格，不用描边）
 fn mode_button(
     ui: &mut egui::Ui,
@@ -1191,10 +1384,12 @@ fn mode_button(
     label: &str,
     selected: bool,
 ) -> egui::Response {
+    // 显式用 Button 字号（=界面字号），与菜单触发「文件/编辑/视图」一致
+    let sz = egui::TextStyle::Button.resolve(ui.style()).size;
     ui.add(
         egui::Button::new(
             egui::RichText::new(label)
-                .size(11.5)
+                .size(sz)
                 .color(if selected { p.accent } else { p.text }),
         )
         .fill(if selected {
@@ -1203,7 +1398,7 @@ fn mode_button(
             egui::Color32::TRANSPARENT
         })
         .stroke(egui::Stroke::NONE)
-        .min_size(egui::vec2(38.0, 18.0)),
+        .min_size(egui::vec2(38.0, 16.0)),
     )
 }
 
@@ -1211,11 +1406,13 @@ fn mode_button(
 fn menu_entry(
     ui: &mut egui::Ui,
     p: &theme::Palette,
+    size: f32,
     label: &str,
     shortcut: &str,
 ) -> egui::Response {
-    let font = egui::FontId::proportional(12.0);
-    let sfont = egui::FontId::proportional(11.0);
+    // 显式传入字号（界面字号-1），不依赖弹窗 style 快照，保证随界面字号联动
+    let font = egui::FontId::proportional(size);
+    let sfont = egui::FontId::proportional(size);
     let lw = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), p.text).size().x);
     let sw = if shortcut.is_empty() {
         0.0
@@ -1224,7 +1421,7 @@ fn menu_entry(
     };
     let gap = if shortcut.is_empty() { 0.0 } else { 24.0 };
     let width = (8.0 + lw + gap + sw + 8.0).ceil();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 20.0), egui::Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, 4.0, p.hover);
     }
@@ -1232,7 +1429,7 @@ fn menu_entry(
         rect.left_center() + egui::vec2(8.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        egui::FontId::proportional(12.5),
+        font.clone(),
         p.text,
     );
     if !shortcut.is_empty() {
@@ -1240,7 +1437,7 @@ fn menu_entry(
             rect.right_center() - egui::vec2(8.0, 0.0),
             egui::Align2::RIGHT_CENTER,
             shortcut,
-            egui::FontId::proportional(11.0),
+            sfont.clone(),
             p.weak_text,
         );
     }
