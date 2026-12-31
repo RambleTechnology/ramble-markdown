@@ -19,8 +19,6 @@ pub enum Icon {
     Sun,
     /// 月亮（切到深色）
     Moon,
-    /// 滑杆（设置）
-    Settings,
 }
 
 /// 图标按钮：rest 透明、hover 浅底、选中 accent 底；返回点击响应
@@ -76,13 +74,6 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, stroke: egu
                     ],
                     stroke,
                 );
-            }
-        }
-        Icon::Settings => {
-            // 三条滑杆 + 旋钮，区别于目录的纯横线
-            for (y, kx) in [(4.0f32, 9.0f32), (8.0, 5.0), (12.0, 11.0)] {
-                painter.line_segment([pt(2.0, y), pt(14.0, y)], stroke);
-                painter.circle_stroke(pt(kx, y), 1.8 * s, stroke);
             }
         }
         Icon::Moon => {

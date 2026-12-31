@@ -819,9 +819,6 @@ impl eframe::App for RambleApp {
                     // ── 右侧：图标开关 + 文件名（缩放比例已在状态栏） ──
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
-                        if icon_button(ui, &p, Icon::Settings, self.settings_open, "设置").clicked() {
-                            self.settings_open = !self.settings_open;
-                        }
                         if icon_button(
                             ui,
                             &p,
@@ -1229,13 +1226,22 @@ impl eframe::App for RambleApp {
                         .fill(p.toolbar_bg)
                         .stroke(egui::Stroke::new(1.0, p.border))
                         .corner_radius(egui::CornerRadius::same(12))
-                        .inner_margin(egui::Margin::same(22))
+                        .inner_margin(egui::Margin::same(16))
                         .shadow(ui.style().visuals.window_shadow)
                         .show(ui, |ui| {
-                            ui.set_width(380.0);
-                            ui.label(egui::RichText::new("设置").strong().size(17.0));
-                            ui.add_space(12.0);
-                            ui.label(egui::RichText::new("主题").size(12.5).color(p.weak_text));
+                            // 弹窗内统一紧凑字号，避免滑杆/按钮偏大
+                            let st = ui.style_mut();
+                            for ts in [
+                                egui::TextStyle::Body,
+                                egui::TextStyle::Button,
+                                egui::TextStyle::Small,
+                            ] {
+                                st.text_styles.insert(ts, egui::FontId::proportional(12.0));
+                            }
+                            ui.set_width(340.0);
+                            ui.label(egui::RichText::new("设置").strong().size(15.0));
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("主题").size(12.0).color(p.weak_text));
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 for (choice, label) in [
@@ -1250,28 +1256,28 @@ impl eframe::App for RambleApp {
                                     }
                                 }
                             });
-                            ui.add_space(12.0);
+                            ui.add_space(10.0);
+                            ui.label(egui::RichText::new("正文字号").size(12.0).color(p.weak_text));
                             let mut fs = self.settings.font_size;
                             ui.add(
                                 egui::Slider::new(&mut fs, Settings::FONT_MIN..=Settings::FONT_MAX)
-                                    .step_by(0.5)
-                                    .text("正文字号"),
+                                    .step_by(0.5),
                             );
                             if fs != self.settings.font_size {
                                 self.settings.font_size = fs;
                                 self.settings.save();
                             }
-                            ui.add_space(8.0);
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new("界面缩放").size(12.0).color(p.weak_text));
                             let mut zm = self.settings.zoom;
                             ui.add(
                                 egui::Slider::new(&mut zm, Settings::ZOOM_MIN..=Settings::ZOOM_MAX)
-                                    .step_by(0.1)
-                                    .text("界面缩放"),
+                                    .step_by(0.1),
                             );
                             if zm != self.settings.zoom {
                                 self.set_zoom(&ctx, zm);
                             }
-                            ui.add_space(16.0);
+                            ui.add_space(12.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.button("关闭").clicked() {
                                     close = true;
