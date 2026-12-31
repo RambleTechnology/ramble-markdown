@@ -198,15 +198,15 @@ impl FindState {
     }
 
     /// 查找/替换栏 UI，返回文本是否被修改
-    pub fn ui(&mut self, ui: &mut egui::Ui, text: &mut String, error: egui::Color32) -> bool {
-        // 统一查找栏字号：标签 / 按钮 / 输入框 / 复选框同一字号，避免大小不一
+    pub fn ui(&mut self, ui: &mut egui::Ui, text: &mut String, error: egui::Color32, ui_font: f32) -> bool {
+        // 统一查找栏字号（跟随界面字号）：标签 / 按钮 / 输入框 / 复选框同一字号
         let st = ui.style_mut();
         for ts in [
             egui::TextStyle::Body,
             egui::TextStyle::Button,
             egui::TextStyle::Small,
         ] {
-            st.text_styles.insert(ts, egui::FontId::proportional(12.0));
+            st.text_styles.insert(ts, egui::FontId::proportional(ui_font));
         }
         let mut changed = false;
         let mut do_next = false;

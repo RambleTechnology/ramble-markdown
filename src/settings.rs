@@ -3,6 +3,10 @@
 //! 存储位置：`%APPDATA%\ramble-markdown\settings.json`，获取不到 APPDATA 时
 //! 退化为 exe 所在目录（与 recent.txt 同目录）。改动即时落盘，重启保留。
 //! 不引入 serde derive：直接用 serde_json::Value 读写，字段缺失时回退默认值。
+//!
+//! 字号分两类：
+//! - `ui_font_size`：界面（顶部工具栏、二级菜单、底部状态栏、查找栏）
+//! - `text_font_size`：正文（编辑区、预览区、目录）
 
 use std::path::PathBuf;
 
@@ -19,9 +23,11 @@ pub enum ThemeChoice {
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
     pub theme: ThemeChoice,
-    /// 正文字号（编辑区 Monospace 与预览 Body 的基准）
-    pub font_size: f32,
-    /// 默认界面缩放（0.5–3.0）
+    /// 界面字号（工具栏 / 菜单 / 状态栏）
+    pub ui_font_size: f32,
+    /// 正文字号（编辑 / 预览 / 目录）
+    pub text_font_size: f32,
+    /// 默认界面缩放（0.5–2.0）
     pub zoom: f32,
 }
 
@@ -29,18 +35,23 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::System,
-            font_size: 13.5,
+            ui_font_size: 11.0,
+            text_font_size: 13.5,
             zoom: 1.0,
         }
     }
 }
 
 impl Settings {
-    /// 字号 / 缩放的合法范围
-    pub const FONT_MIN: f32 = 12.0;
-    pub const FONT_MAX: f32 = 22.0;
+    /// 界面字号范围
+    pub const UI_FONT_MIN: f32 = 9.0;
+    pub const UI_FONT_MAX: f32 = 14.0;
+    /// 正文字号范围
+    pub const TEXT_FONT_MIN: f32 = 12.0;
+    pub const TEXT_FONT_MAX: f32 = 22.0;
+    /// 界面缩放范围（滑块上限 200%）
     pub const ZOOM_MIN: f32 = 0.5;
-    pub const ZOOM_MAX: f32 = 3.0;
+    pub const ZOOM_MAX: f32 = 2.0;
 
     /// 结合系统深浅解析出实际是否深色
     pub fn resolved_dark(&self, system_dark: bool) -> bool {
@@ -53,7 +64,8 @@ impl Settings {
 
     /// 收敛到合法范围（加载外部文件时防脏数据）
     pub fn clamped(mut self) -> Self {
-        self.font_size = self.font_size.clamp(Self::FONT_MIN, Self::FONT_MAX);
+        self.ui_font_size = self.ui_font_size.clamp(Self::UI_FONT_MIN, Self::UI_FONT_MAX);
+        self.text_font_size = self.text_font_size.clamp(Self::TEXT_FONT_MIN, Self::TEXT_FONT_MAX);
         self.zoom = self.zoom.clamp(Self::ZOOM_MIN, Self::ZOOM_MAX);
         self
     }
@@ -74,10 +86,16 @@ impl Settings {
             _ => ThemeChoice::System,
         };
         let d = Self::default();
+        let num = |key: &str, fallback: f32| {
+            v.get(key).and_then(|x| x.as_f64()).unwrap_or(fallback as f64) as f32
+        };
+        // 兼容旧版单字号字段 font_size → 归入正文字号
+        let text_fs = num("text_font_size", num("font_size", d.text_font_size));
         Self {
             theme,
-            font_size: v.get("font_size").and_then(|x| x.as_f64()).unwrap_or(d.font_size as f64) as f32,
-            zoom: v.get("zoom").and_then(|x| x.as_f64()).unwrap_or(d.zoom as f64) as f32,
+            ui_font_size: num("ui_font_size", d.ui_font_size),
+            text_font_size: text_fs,
+            zoom: num("zoom", d.zoom),
         }
         .clamped()
     }
@@ -94,7 +112,8 @@ impl Settings {
         };
         let v = serde_json::json!({
             "theme": theme,
-            "font_size": self.font_size,
+            "ui_font_size": self.ui_font_size,
+            "text_font_size": self.text_font_size,
             "zoom": self.zoom,
         });
         let _ = std::fs::write(file, serde_json::to_string_pretty(&v).unwrap_or_default());
@@ -118,7 +137,8 @@ mod tests {
     fn default_is_system_and_sane_ranges() {
         let s = Settings::default();
         assert_eq!(s.theme, ThemeChoice::System);
-        assert!(s.font_size >= Settings::FONT_MIN && s.font_size <= Settings::FONT_MAX);
+        assert!(s.ui_font_size >= Settings::UI_FONT_MIN && s.ui_font_size <= Settings::UI_FONT_MAX);
+        assert!(s.text_font_size >= Settings::TEXT_FONT_MIN && s.text_font_size <= Settings::TEXT_FONT_MAX);
         assert!(s.zoom >= Settings::ZOOM_MIN && s.zoom <= Settings::ZOOM_MAX);
     }
 
@@ -138,11 +158,18 @@ mod tests {
     fn clamped_bounds_dirty_values() {
         let s = Settings {
             theme: ThemeChoice::Dark,
-            font_size: 99.0,
+            ui_font_size: 99.0,
+            text_font_size: 99.0,
             zoom: 0.01,
         }
         .clamped();
-        assert_eq!(s.font_size, Settings::FONT_MAX);
+        assert_eq!(s.ui_font_size, Settings::UI_FONT_MAX);
+        assert_eq!(s.text_font_size, Settings::TEXT_FONT_MAX);
         assert_eq!(s.zoom, Settings::ZOOM_MIN);
+    }
+
+    #[test]
+    fn zoom_max_is_two() {
+        assert_eq!(Settings::ZOOM_MAX, 2.0);
     }
 }
