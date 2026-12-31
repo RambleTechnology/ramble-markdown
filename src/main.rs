@@ -656,7 +656,11 @@ impl eframe::App for RambleApp {
                     .stroke(egui::Stroke::new(1.0, p.border)),
             )
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                // 交叉轴居中：菜单按钮 / 分段控件 / 图标高度不同，居中对齐保证同一水平线
+                ui.with_layout(
+                    egui::Layout::left_to_right(egui::Align::Center)
+                        .with_cross_align(egui::Align::Center),
+                    |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.spacing_mut().interact_size.y = 16.0;
                     // 品牌仅保留圆点（名称已在窗口标题）
@@ -804,7 +808,7 @@ impl eframe::App for RambleApp {
                     egui::Frame::new()
                         .fill(p.hover)
                         .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(1, 1))
+                        .inner_margin(egui::Margin::symmetric(2, 0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
