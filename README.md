@@ -4,7 +4,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-2024_edition-orange)
 ![egui](https://img.shields.io/badge/UI-eframe%2Fegui-blue)
-![version](https://img.shields.io/badge/version-0.8.0-green)
+![version](https://img.shields.io/badge/version-0.8.1-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 ---
@@ -43,6 +43,12 @@
 ```
 
 默认打开为**预览模式**（全宽阅读），点击工具栏「分栏」可切换到左编辑右预览；分栏宽度可拖动；查找 / 替换栏从底部展开，不遮挡正文。
+
+### 界面预览
+
+| 分栏模式（左编辑 · 右预览 · 目录） | 浅色 · 预览模式 | 深色 · 预览模式 |
+|---|---|---|
+| ![分栏模式](assets/screenshots/split-mode.png) | ![浅色预览](assets/screenshots/preview-light.png) | ![深色预览](assets/screenshots/preview-dark.png) |
 
 ---
 
@@ -406,24 +412,16 @@ cargo test
 
 ## 📝 更新日志
 
+### v0.8.1
+
+- README 新增界面预览截图（分栏 / 浅色预览 / 深色预览）
+
 ### v0.8.0
 
 - 新增 **设置面板**（视图菜单「设置…」）：主题三态（跟随系统 / 深 / 浅）、界面字号、正文字号、界面缩放，全部持久化到 `settings.json`
 - 字号分两类：**界面**（工具栏 / 菜单 / 状态栏 / 查找栏）与**正文**（编辑 / 预览 / 目录）独立可调
 - 界面缩放改为 **±10% 步进器**，字号滑块**拖动结束才生效**，避免实时变形难以精控；缩放范围 50%–200%
 - 修复：二级菜单字号与界面字号联动、工具栏整行垂直居中对齐、最近列表长文件名超 10 字符截断
-
-### v0.7.2
-
-- **工具栏改为 VSCode 风格**：文件/编辑/视图收进菜单条，查找/目录/主题改单线图标，视图模式为连体分段控件
-- 工具栏更紧凑：字号与高度收紧，菜单弹窗宽度按内容自适应
-- **查找栏字号统一**：标签/按钮/输入框/复选框同一字号
-- 界面缩放限制 50%–300%
-
-### v0.7.1
-
-- **默认打开改为预览模式**：启动即全宽阅读，无需手动切换；工具栏仍可一键切回分栏 / 仅编辑
-- 可执行文件不再入库，改由 GitHub Releases 分发
 
 ---
 
