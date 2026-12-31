@@ -83,8 +83,8 @@ pub fn palette(dark: bool) -> Palette {
     }
 }
 
-/// 应用全局 style（每帧调用，代价很小）
-pub fn apply_style(ctx: &egui::Context, dark: bool) {
+/// 应用全局 style（每帧调用，代价很小）；font_size 为正文字号基准
+pub fn apply_style(ctx: &egui::Context, dark: bool, font_size: f32) {
     let p = palette(dark);
     let mut v = if dark {
         egui::Visuals::dark()
@@ -149,23 +149,26 @@ pub fn apply_style(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(v);
 
     ctx.all_styles_mut(|style| {
+        // 以用户正文字号为基准等比缩放字阶，保持原有层级比例（基准 13.5）
+        let base = font_size.clamp(12.0, 22.0);
+        let k = base / 13.5;
         let ts = &mut style.text_styles;
-        ts.insert(egui::TextStyle::Body, egui::FontId::proportional(13.5));
-        ts.insert(egui::TextStyle::Button, egui::FontId::proportional(12.5));
-        ts.insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
-        ts.insert(egui::TextStyle::Monospace, egui::FontId::monospace(13.5));
-        ts.insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0));
+        ts.insert(egui::TextStyle::Body, egui::FontId::proportional(base));
+        ts.insert(egui::TextStyle::Button, egui::FontId::proportional(base - 1.0));
+        ts.insert(egui::TextStyle::Small, egui::FontId::proportional(base - 2.5));
+        ts.insert(egui::TextStyle::Monospace, egui::FontId::monospace(base));
+        ts.insert(egui::TextStyle::Heading, egui::FontId::proportional(22.0 * k));
         ts.insert(
             egui::TextStyle::Name("Heading2".into()),
-            egui::FontId::proportional(18.0),
+            egui::FontId::proportional(18.0 * k),
         );
         ts.insert(
             egui::TextStyle::Name("Heading3".into()),
-            egui::FontId::proportional(16.0),
+            egui::FontId::proportional(16.0 * k),
         );
         ts.insert(
             egui::TextStyle::Name("Heading4".into()),
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(14.0 * k),
         );
         style.spacing.item_spacing = egui::vec2(8.0, 5.0);
         style.spacing.button_padding = egui::vec2(8.0, 3.0);
