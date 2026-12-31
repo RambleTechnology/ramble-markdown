@@ -1238,6 +1238,11 @@ impl eframe::App for RambleApp {
                             ] {
                                 st.text_styles.insert(ts, egui::FontId::proportional(12.0));
                             }
+                            // 全局 VSCode 样式把 inactive.bg_fill 设为透明（按钮 rest 透明），
+                            // 而滑杆轨道正是用该色绘制 → 弹窗内局部恢复可见轨道色
+                            st.visuals.widgets.inactive.bg_fill =
+                                egui::Color32::from_gray(if dark { 0x3a } else { 0xd0 });
+                            st.spacing.slider_rail_height = 4.0;
                             ui.set_width(340.0);
                             ui.label(egui::RichText::new("设置").strong().size(15.0));
                             ui.add_space(10.0);
@@ -1261,7 +1266,8 @@ impl eframe::App for RambleApp {
                             let mut fs = self.settings.font_size;
                             ui.add(
                                 egui::Slider::new(&mut fs, Settings::FONT_MIN..=Settings::FONT_MAX)
-                                    .step_by(0.5),
+                                    .step_by(0.5)
+                                    .trailing_fill(true),
                             );
                             if fs != self.settings.font_size {
                                 self.settings.font_size = fs;
@@ -1272,18 +1278,28 @@ impl eframe::App for RambleApp {
                             let mut zm = self.settings.zoom;
                             ui.add(
                                 egui::Slider::new(&mut zm, Settings::ZOOM_MIN..=Settings::ZOOM_MAX)
-                                    .step_by(0.1),
+                                    .step_by(0.1)
+                                    .trailing_fill(true),
                             );
                             if zm != self.settings.zoom {
                                 self.set_zoom(&ctx, zm);
                             }
                             ui.add_space(12.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("关闭").clicked() {
+                                if ui
+                                    .add(egui::Button::new("关闭").fill(egui::Color32::TRANSPARENT))
+                                    .clicked()
+                                {
                                     close = true;
                                 }
                                 ui.add_space(6.0);
-                                if ui.button("恢复默认").clicked() {
+                                if ui
+                                    .add(
+                                        egui::Button::new("恢复默认")
+                                            .fill(egui::Color32::TRANSPARENT),
+                                    )
+                                    .clicked()
+                                {
                                     reset = true;
                                 }
                             });
