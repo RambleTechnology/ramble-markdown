@@ -1371,9 +1371,12 @@ fn mode_button(
     label: &str,
     selected: bool,
 ) -> egui::Response {
+    // 显式用 Button 字号（=界面字号），与菜单触发「文件/编辑/视图」一致
+    let sz = egui::TextStyle::Button.resolve(ui.style()).size;
     ui.add(
         egui::Button::new(
             egui::RichText::new(label)
+                .size(sz)
                 .color(if selected { p.accent } else { p.text }),
         )
         .fill(if selected {
@@ -1412,7 +1415,7 @@ fn menu_entry(
         rect.left_center() + egui::vec2(8.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        egui::FontId::proportional(12.5),
+        font.clone(),
         p.text,
     );
     if !shortcut.is_empty() {
@@ -1420,7 +1423,7 @@ fn menu_entry(
             rect.right_center() - egui::vec2(8.0, 0.0),
             egui::Align2::RIGHT_CENTER,
             shortcut,
-            egui::FontId::proportional(11.0),
+            sfont.clone(),
             p.weak_text,
         );
     }
