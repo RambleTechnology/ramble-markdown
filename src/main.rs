@@ -1268,38 +1268,47 @@ impl eframe::App for RambleApp {
                             ui.add_space(10.0);
                             ui.label(egui::RichText::new("界面字号").size(uf).color(p.weak_text));
                             let mut ufs = self.settings.ui_font_size;
-                            ui.add(
+                            let r_uf = ui.add(
                                 egui::Slider::new(&mut ufs, Settings::UI_FONT_MIN..=Settings::UI_FONT_MAX)
                                     .step_by(0.5)
                                     .trailing_fill(true),
                             );
-                            if ufs != self.settings.ui_font_size {
+                            // 拖动结束（或单击轨道）才应用，避免拖动中界面实时变形
+                            if (r_uf.drag_stopped() || (r_uf.changed() && !r_uf.dragged()))
+                                && ufs != self.settings.ui_font_size
+                            {
                                 self.settings.ui_font_size = ufs;
                                 self.settings.save();
                             }
                             ui.add_space(6.0);
                             ui.label(egui::RichText::new("正文字号").size(uf).color(p.weak_text));
                             let mut tfs = self.settings.text_font_size;
-                            ui.add(
+                            let r_tf = ui.add(
                                 egui::Slider::new(&mut tfs, Settings::TEXT_FONT_MIN..=Settings::TEXT_FONT_MAX)
                                     .step_by(0.5)
                                     .trailing_fill(true),
                             );
-                            if tfs != self.settings.text_font_size {
+                            if (r_tf.drag_stopped() || (r_tf.changed() && !r_tf.dragged()))
+                                && tfs != self.settings.text_font_size
+                            {
                                 self.settings.text_font_size = tfs;
                                 self.settings.save();
                             }
                             ui.add_space(6.0);
                             ui.label(egui::RichText::new("界面缩放").size(uf).color(p.weak_text));
-                            let mut zm = self.settings.zoom;
-                            ui.add(
-                                egui::Slider::new(&mut zm, Settings::ZOOM_MIN..=Settings::ZOOM_MAX)
-                                    .step_by(0.1)
-                                    .trailing_fill(true),
-                            );
-                            if zm != self.settings.zoom {
-                                self.set_zoom(&ctx, zm);
-                            }
+                            // 步进器而非滑块：点一下 ±10%，避免拖动缩放自身形成的反馈回路
+                            ui.horizontal(|ui| {
+                                if ui.button("−").on_hover_text("缩小 10%").clicked() {
+                                    self.set_zoom(&ctx, self.settings.zoom - 0.1);
+                                }
+                                ui.label(
+                                    egui::RichText::new(format!("{:.0}%", self.settings.zoom * 100.0))
+                                        .size(uf),
+                                );
+                                if ui.button("＋").on_hover_text("放大 10%").clicked() {
+                                    self.set_zoom(&ctx, self.settings.zoom + 0.1);
+                                }
+                            });
                             ui.add_space(12.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui
