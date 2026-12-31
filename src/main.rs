@@ -666,19 +666,19 @@ impl eframe::App for RambleApp {
 
                     // ── 菜单条：文件操作收进下拉 ──
                     ui.menu_button(egui::RichText::new("文件(F)").size(uf), |ui| {
-                        if menu_entry(ui, &p, "新建", "Ctrl+N").clicked() {
+                        if menu_entry(ui, &p, sf, "新建", "Ctrl+N").clicked() {
                             self.request_new();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "打开…", "Ctrl+O").clicked() {
+                        if menu_entry(ui, &p, sf, "打开…", "Ctrl+O").clicked() {
                             self.open_dialog();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "保存", "Ctrl+S").clicked() {
+                        if menu_entry(ui, &p, sf, "保存", "Ctrl+S").clicked() {
                             self.save();
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "另存为…", "").clicked() {
+                        if menu_entry(ui, &p, sf, "另存为…", "").clicked() {
                             self.save_as();
                             ui.close();
                         }
@@ -730,7 +730,7 @@ impl eframe::App for RambleApp {
                             },
                         );
                         ui.separator();
-                        if menu_entry(ui, &p, "退出", "").clicked() {
+                        if menu_entry(ui, &p, sf, "退出", "").clicked() {
                             if self.dirty {
                                 self.pending = Some(PendingAction::Exit);
                             } else {
@@ -741,20 +741,20 @@ impl eframe::App for RambleApp {
                         }
                     });
                     ui.menu_button(egui::RichText::new("编辑(E)").size(uf), |ui| {
-                        if menu_entry(ui, &p, "查找", "Ctrl+F").clicked() {
+                        if menu_entry(ui, &p, sf, "查找", "Ctrl+F").clicked() {
                             self.find.open = true;
                             self.find.replace_visible = false;
                             self.find.focus_input = true;
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "替换", "Ctrl+H").clicked() {
+                        if menu_entry(ui, &p, sf, "替换", "Ctrl+H").clicked() {
                             self.find.open = true;
                             self.find.replace_visible = true;
                             self.find.focus_input = true;
                             ui.close();
                         }
                         ui.separator();
-                        if menu_entry(ui, &p, "格式化 JSON", "Shift+Alt+F").clicked() {
+                        if menu_entry(ui, &p, sf, "格式化 JSON", "Shift+Alt+F").clicked() {
                             match format_json_in_source(&ctx, &mut self.source) {
                                 Ok(_) => {
                                     self.touch();
@@ -766,34 +766,34 @@ impl eframe::App for RambleApp {
                         }
                     });
                     ui.menu_button(egui::RichText::new("视图(V)").size(uf), |ui| {
-                        if menu_entry(ui, &p, "放大", "Ctrl+=").clicked() {
+                        if menu_entry(ui, &p, sf, "放大", "Ctrl+=").clicked() {
                             self.zoom_by(&ctx, 1.1);
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "缩小", "Ctrl+-").clicked() {
+                        if menu_entry(ui, &p, sf, "缩小", "Ctrl+-").clicked() {
                             self.zoom_by(&ctx, 1.0 / 1.1);
                             ui.close();
                         }
-                        if menu_entry(ui, &p, "重置缩放", "Ctrl+0").clicked() {
+                        if menu_entry(ui, &p, sf, "重置缩放", "Ctrl+0").clicked() {
                             request_zoom = Some(1.0);
                             ui.close();
                         }
                         ui.separator();
                         let toc_open = self.toc_open;
-                        if menu_entry(ui, &p, if toc_open { "隐藏目录" } else { "显示目录" }, "")
+                        if menu_entry(ui, &p, sf, if toc_open { "隐藏目录" } else { "显示目录" }, "")
                             .clicked()
                         {
                             self.toc_open = !toc_open;
                             ui.close();
                         }
-                        if menu_entry(ui, &p, if dark { "浅色主题" } else { "深色主题" }, "")
+                        if menu_entry(ui, &p, sf, if dark { "浅色主题" } else { "深色主题" }, "")
                             .clicked()
                         {
                             self.toggle_theme(&ctx, dark);
                             ui.close();
                         }
                         ui.separator();
-                        if menu_entry(ui, &p, "设置…", "").clicked() {
+                        if menu_entry(ui, &p, sf, "设置…", "").clicked() {
                             self.settings_open = true;
                             ui.close();
                         }
@@ -1402,12 +1402,13 @@ fn mode_button(
 fn menu_entry(
     ui: &mut egui::Ui,
     p: &theme::Palette,
+    size: f32,
     label: &str,
     shortcut: &str,
 ) -> egui::Response {
-    let fsz = egui::TextStyle::Small.resolve(ui.style()).size;
-    let font = egui::FontId::proportional(fsz);
-    let sfont = egui::FontId::proportional(fsz);
+    // 显式传入字号（界面字号-1），不依赖弹窗 style 快照，保证随界面字号联动
+    let font = egui::FontId::proportional(size);
+    let sfont = egui::FontId::proportional(size);
     let lw = ui.fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), p.text).size().x);
     let sw = if shortcut.is_empty() {
         0.0
